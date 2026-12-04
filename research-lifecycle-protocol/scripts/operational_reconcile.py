@@ -173,13 +173,16 @@ def stopped_execution(experiment: Dict[str, Any]) -> Optional[str]:
     This is deliberately limited to **structured canonical fields**. Logs or scheduler
     monitor entries are not allowed to manufacture a scientific outcome here.
     """
+    records = experiment.get("execution_records")
+    if not isinstance(records, list):
+        legacy = experiment.get("execution_record")
+        records = [legacy] if isinstance(legacy, dict) else []
     fields = (
         experiment.get("execution_boundary"),
         experiment.get("status_note"),
         (experiment.get("external_execution_record") or {}).get("status")
         if isinstance(experiment.get("external_execution_record"), dict) else None,
-        (experiment.get("execution_record") or {}).get("status")
-        if isinstance(experiment.get("execution_record"), dict) else None,
+        *(r.get("status") for r in records if isinstance(r, dict)),
     )
     for value in fields:
         text = _text(value)

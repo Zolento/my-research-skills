@@ -74,7 +74,7 @@
 | `may_write` | 只写 `experiments/` 与 `results/` 下自己的产物。**不写 `research-state.json`** |
 | `exec` | 是，但**只在 manifest 授权范围内** |
 | `approval` | 改变预算、延长冻结期、动新 GPU 需要用户批准 |
-| 输出 | `execution_record`（含 manifest digest、实际命令、arm/control 真实取值、退出状态）；失败要区分实现错误与无效执行 |
+| 输出 | `execution_record`（每次派发一份：manifest digest、实际命令、arm/control 真实取值、退出状态）；失败要区分实现错误与无效执行 |
 
 ### 3.4 Assurance Agent（六个攻击面 / S-Devil / S-Repro / S-Integrity）
 

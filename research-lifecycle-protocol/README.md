@@ -628,6 +628,17 @@ real execution. Development tests never run GPU training. Keep the route .execut
 ledger/key; budget reservations persist across rewritten cards and new IDs/seeds.
 PEIG revisions and equivalent diagnoses terminate at frozen project limits.
 
+A receipt licenses one **dispatch**, not one experiment card: `issue` requires the
+experiment to have produced no result yet (`POST_EXECUTION_PREREGISTRATION` /
+`EXECUTION_FINISHED` otherwise), not `status == planned`. A manifest may carry an
+optional `arm`; the dispatch identity is experiment + arm, one consumption per
+identity. The frozen protocol **design** must stay identical across dispatches of
+the same experiment while each arm may carry its own reviewed command, and the
+receipt records `precedence` (`preregistered` / `managed` / `post_start_result_free`)
+instead of claiming a start order the machine cannot prove. R9 retains one
+`execution_record` per dispatch in `experiments[].execution_records`.
+See [references/execution-identifiability.md](references/execution-identifiability.md).
+
 Install/copy the complete package, including schemas, then run release_check.py in
 that copy. Historical states remain readable but require actual reviewed designs
 for new execution. Scope of interception: this runner only. Direct shell/SSH,

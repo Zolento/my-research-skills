@@ -344,7 +344,8 @@ Before dispatch, consume [PEIG/AALG](execution-identifiability.md), existing
 Failure Memory and current Scheduler telemetry. Use `scripts/experiment_execute.py`
 issue/run; PASS grants frozen formal budget, PILOT_ONLY grants only prospectively
 specified diagnostic budget, HOLD blocks the affected validation. R9.O keeps the
-returned execution_record with the source experiment and verifies receipt contents.
+returned execution records (one per dispatch) with the source experiment and
+verifies receipt contents.
 Mock/dry-run dispatch is never scientific evidence.
 
 R10 RUN_TEST, FIX_IMPLEMENTATION and diagnostic NARROW_SCOPE repairs attach a

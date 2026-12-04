@@ -143,7 +143,7 @@ ROLES: Dict[str, Dict[str, Any]] = {
             "主 Agent 对结果的期望",
             "其他实验 arm 的结果（避免选择性调参）",
         ),
-        "output": "execution_record：manifest digest、实际命令、arm/control 真实取值、退出状态；失败须区分实现错误与无效执行",
+        "output": "execution_record（每次派发一份）：manifest digest、实际命令、arm/control 真实取值、退出状态；失败须区分实现错误与无效执行",
         "evidence_slice": "experiment",
         "permits": {"write_canonical": False, "modify_anchor": False,
                     "execute_experiment": True, "write_artifacts": True},

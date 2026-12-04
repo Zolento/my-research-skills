@@ -146,5 +146,5 @@ independent identifying protocol. Scientific uncertainty remains uncertainty.
 For MRI, verify `scripts/mri_training.py sync-agents` and the real `issue` / `run` policy checks through the CLI regression tests.
 The runner covers only its managed entrypoint, not arbitrary external GPU paths.
 It never grants global GPU control. Legacy states remain compatible, with no
-retrospective execution PASS. R9.O retains and verifies managed execution_record;
+retrospective execution PASS. R9.O retains and verifies the managed execution records;
 R11 uses scheduler-check to source-check actual EIG. Full tests use mock/dry-run.

@@ -306,6 +306,41 @@ def diagnostic_check(state, d, history, policy):
         return {'status': 'HOLD', 'errors': ['INVALID_DIAGNOSIS: ' + str(exc)], 'decision': 'REDESIGN'}
 
 
+def result_free(experiment):
+    """True when no result exists yet.
+
+    `status` is operational telemetry; the scientific question a receipt must answer is
+    whether a result already exists. One experiment may legitimately need several
+    dispatches (arms, replicas, a resumed run), so "still planned" is too strong a
+    precondition. A receipt that arrives after a result is what must stay impossible.
+    """
+    return (not eo.text(experiment.get('result'))
+            and experiment.get('result_at_state_version') is None
+            and experiment.get('outcome_analysis') is None
+            and experiment.get('result_pending') is None)
+
+
+def dispatch_arm(manifest):
+    """Arm label of one dispatch. None means the whole experiment (legacy identity)."""
+    arm = manifest.get('arm') if isinstance(manifest, dict) else None
+    return arm.strip() if isinstance(arm, str) and arm.strip() else None
+
+
+def execution_records(experiment):
+    """(records, shape_errors): legacy single `execution_record` or `execution_records`."""
+    single, many = experiment.get('execution_record'), experiment.get('execution_records')
+    if many is None:
+        return ([] if single is None else [single]), []
+    if not isinstance(many, list):
+        return [], ['execution_records must be an array']
+    errors = []
+    if single is not None:
+        errors.append('execution_record and execution_records are mutually exclusive')
+    if not many:
+        errors.append('execution_records must list at least one managed execution')
+    return list(many), errors
+
+
 def state_errors(state):
     errors = []
     for e in state.get('evidence', []):
@@ -314,18 +349,43 @@ def state_errors(state):
         p = x.get('execution_protocol')
         if p is None: continue
         errors.extend(x['id'] + ': ' + e for e in schema_errors(p, 'preflight-protocol.schema.json'))
-        execution = x.get('execution_record')
-        if x['status'] in ('running','done','failed'):
-            if not isinstance(execution, dict) or set(execution) != {'receipt','launch_seal','dry_run'}:
+        records, shape = execution_records(x)
+        errors.extend(x['id'] + ': ' + e for e in shape)
+        if x['status'] == 'planned' and records:
+            errors.append(x['id'] + ': planned experiment cannot contain execution result')
+        if x['status'] in ('done','failed') and not records:
+            errors.append(x['id'] + ': executed protocol requires managed execution record')
+        design = {k: x.get(k) for k in ('stage','claim_targeted','hypothesis_targeted','alternative_targeted','code_commit','data_split','seed','metric','outcome_protocol')}
+        for record in records:
+            # A running experiment may carry zero records (issued, not launched yet) or
+            # several (one per arm). Each record still has to be an authenticated,
+            # non-dry-run execution of exactly this protocol and preregistration.
+            if not isinstance(record, dict) or set(record) - {'arm'} != {'receipt','launch_seal','dry_run'}:
                 errors.append(x['id'] + ': executed protocol requires managed execution record')
-            else:
-                if type(execution['dry_run']) is not bool: errors.append(x['id'] + ': execution dry_run flag must be boolean')
-                binding = execution['receipt']['binding']
-                design = {k: x.get(k) for k in ('stage','claim_targeted','hypothesis_targeted','alternative_targeted','code_commit','data_split','seed','metric','outcome_protocol')}
-                if binding.get('protocol_digest') != eo.digest(p) or binding.get('preregistration_digest') != eo.digest(x['preregistration']) or binding.get('experiment_id') != x['id'] or binding.get('experiment_design') != design:
+                continue
+            if type(record['dry_run']) is not bool:
+                errors.append(x['id'] + ': execution dry_run flag must be boolean')
+                continue
+            receipt = record.get('receipt')
+            binding = receipt.get('binding') if isinstance(receipt, dict) else None
+            if not isinstance(binding, dict):
+                errors.append(x['id'] + ': executed protocol requires managed execution record')
+                continue
+            design_digest = binding.get('design_digest')
+            if design_digest is None:
+                # Legacy receipt: no design digest was recorded, so the whole protocol has to
+                # match byte for byte. This is the pre-multi-dispatch contract and stays.
+                if binding.get('protocol_digest') != eo.digest(p):
                     errors.append(x['id'] + ': executed/preregistered contents differ from receipt')
-                if execution['dry_run']: errors.append(x['id'] + ': dry-run is telemetry, never scientific evidence')
-        elif execution is not None: errors.append(x['id'] + ': planned experiment cannot contain execution result')
+            else:
+                # Multi-dispatch contract: the *design* is frozen across arms, while the reviewed
+                # per-command block (`execution_digest`) legitimately differs between them.
+                if design_digest != review_digest(p):
+                    errors.append(x['id'] + ': executed protocol design was rewritten after dispatch')
+            if binding.get('preregistration_digest') != eo.digest(x['preregistration']) or binding.get('experiment_id') != x['id'] or binding.get('experiment_design') != design:
+                errors.append(x['id'] + ': executed/preregistered contents differ from receipt')
+            if record['dry_run']: errors.append(x['id'] + ': dry-run is telemetry, never scientific evidence')
+            elif not eo.text(record.get('launch_seal')): errors.append(x['id'] + ': real execution requires a launch seal')
         r = x.get('outcome_analysis')
         if r:
             old = eo.index(r['validation_context'], 'experiments').get(x['id'], {})

@@ -6,6 +6,44 @@
 格式：`## <version> — <date>`，条目分为 Added / Changed / Fixed / Security / Docs。
 每个版本的权威说明见 `docs/releases/<version>.md`。
 
+## Unreleased — 2026-12-04
+
+派发范围与收据身份。尚未发布；正式稳定版仍为 2.5.0。
+
+### Changed
+
+- **签发前置条件从「尚未启动」改为「尚无结果」。** 原条件要求 `status == planned`，
+  把运行期遥测当成了科学状态，使多臂基准无法逐臂签发，也让「已经启动但没有结果」
+  的合法恢复被误拒。现在签发许可的是**一次派发**：只要实验尚无任何结果
+  （`result` 为空、`result_at_state_version` / `outcome_analysis` / `result_pending` 缺位）
+  即可签发；已有结果的分别以 `POST_EXECUTION_PREREGISTRATION` 与 `EXECUTION_FINISHED`
+  拒绝。真正不可破的仍是**结果之后补签**。
+- **派发身份改为「实验 + 臂」。** 清单新增可选字段 `arm`；带 `arm` 的派发以
+  `(experiment_id, arm)` 为身份，同一身份只消费一次（`EXECUTION_ALREADY_DISPATCHED`），
+  无法归属臂的历史消费被拒（`EXECUTION_IDENTITY_AMBIGUOUS`），协议外的臂被拒
+  （`UNKNOWN_ARM`）。不带 `arm` 的清单保留旧的「同一实验只能消费一次」语义，
+  历史账本不受影响。
+- **设计冻结与命令绑定分离。** 收据绑定新增 `design_digest`（协议去掉
+  `scientific_review` 块的摘要）：一条协议可以承载多臂各一条已审命令，但**已冻结的
+  设计**在多次派发之间必须逐字节相同，改了即报
+  `executed protocol design was rewritten after dispatch`。历史收据无 `design_digest`，
+  仍按协议全文逐字节核对，契约不变。
+- **收据记录 `precedence`。** `preregistered`（派发早于启动）、`managed`（已有收据
+  绑定同一设计，时序可证）、`post_start_result_free`（实验先在 runner 之外启动且
+  无收据绑定该设计——如实标注时序未证，不追认、不放松任何后续门禁）。
+- **执行记录改为按派发留存。** R9 把每次派发的 `execution_record` 收进
+  `experiments[].execution_records`，`planned` 不得带记录、`done`/`failed` 必须至少
+  一条、`running` 可暂时为零。`state_check` 的 EX1、`verify_result_execution`
+  与 `operational_reconcile` 同步支持多记录。
+
+### Docs
+
+- `references/execution-identifiability.md` 新增「派发范围：一份收据许可一次派发」，
+  写明无结果前置条件、臂身份、`precedence` 取值与 `execution_records` 落盘规则。
+- `references/research-state-policy.md`、`references/evidence-outcome-contract.md`、
+  `references/phase-r9-r11-experiment-loop.md`、`references/subagent-context.md`
+  与 `SKILL.md` §1.5 同步为多派发语义。
+
 ## 2.5.0 — 2026-11-21
 
 ### Added

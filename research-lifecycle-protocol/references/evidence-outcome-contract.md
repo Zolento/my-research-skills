@@ -224,8 +224,8 @@ audit, never infers an outcome from logs, and never writes a second canonical st
 ## Managed execution adoption
 
 See [execution identifiability](execution-identifiability.md). For an experiment
-with execution_protocol, R9 retains the runner's execution_record before parsing
-results. A formal protocol and all four criteria bind actual preregistration
+with execution_protocol, R9 retains the runner's execution records before parsing
+results — one per dispatch in `experiments[].execution_records`. A formal protocol and all four criteria bind actual preregistration
 outcome IDs and exact criterion text. EO1 continues to validate the scientific
 transaction; EX1 checks receipt-bound design/preregistration contents. The
 outcome CLI requires a consumed, authenticated non-dry-run record from the route

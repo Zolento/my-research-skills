@@ -113,14 +113,16 @@ and exact file bytes for code/config/data_split/preregistration. Code entries mu
 include the executable when it is a local program; Python/module/remote launchers
 must list every relevant implementation/config/dependency artifact. The command
 and resource envelope must correspond to the reviewed protocol. Hashes bind the
-listed bytes, not unlisted files or remote images.
+listed bytes, not unlisted files or remote images. An optional `arm` field names
+which arm of the protocol this dispatch runs; see the dispatch scope below.
 
 `issue` produces a locally sealed, expiring, single-use receipt, stored in an
 append-only hash-chained route ledger. It binds full state, protocol, preregistration,
 manifest, code/config/split bytes, budget, PEIG verdict and engine source digests.
 `run` locks the ledger, checks seal/registry/expiry/content and reruns all gates,
 reserves the budget and consumes the receipt before invoking argv without a shell.
-Dry-run consumes a receipt too and never starts its command. Concurrent launches
+A preview (`run` without `--execute`) never starts its command and never consumes
+the receipt. Concurrent launches
 cannot reuse receipts. Failed commands still consume budget; elapsed time does not
 refund a reservation. A forced CUDA_VISIBLE_DEVICES mask binds the listed GPUs. A timeout of requested
 GPU-hours divided by device count enforces the local wall-clock envelope. Child
@@ -128,6 +130,62 @@ stdout/stderr go to a retained run log, keeping CLI receipts structured.
 PEIG/AALG errors are structured JSON with nonzero exit codes (3 denied, 4 invalid
 input). A state change requires a new receipt. Result collection binds the original
 execution protocol; outcome application does not mint execution permission.
+
+### Dispatch scope: a receipt licenses one dispatch
+
+The precondition on `issue` is about the **dispatch**, not the **start**: a receipt
+licenses one execution, not one experiment card. It requires that the experiment has
+produced **no result yet** (empty `result`, no `result_at_state_version`, no
+`outcome_analysis`, no `result_pending`) — not that `status == planned`.
+
+`status` is operational telemetry, not a scientific state. A single experiment can
+legitimately need several dispatches: a multi-arm benchmark dispatched arm by arm, a
+replica on another machine, a run resumed after a crash. Equating "started" with
+"resulted" makes a seven-arm benchmark impossible to sign arm by arm. What must stay
+impossible is **issuing after a result**: the report would then be fitted to the data
+it is supposed to predict. An experiment that already has a result (`status`
+`done`/`failed`, or any result field present) is refused with
+`POST_EXECUTION_PREREGISTRATION` or `EXECUTION_FINISHED`.
+
+Each dispatch is identified by **experiment + arm**. A manifest may carry an optional
+`arm` naming an arm that actually exists in the frozen protocol; the identity is
+`(experiment_id, arm)`. One identity can be consumed once: re-dispatching an arm that
+already holds a consumed receipt reports `EXECUTION_ALREADY_DISPATCHED`. Arm-level and
+experiment-level consumptions cannot be mixed on one experiment: a manifest is refused
+with `EXECUTION_IDENTITY_AMBIGUOUS` when its identity does not match the granularity of
+the earlier consumption, because the budget cannot then be attributed mechanically. An
+`arm` absent from the protocol reports `UNKNOWN_ARM`. A manifest without `arm` keeps
+the legacy semantics — the whole experiment may be consumed once — so historical
+ledgers are unaffected.
+
+Design freeze and command binding are two different things. Receipt binding checks the
+**design digest** (the protocol without its `scientific_review` block): one protocol
+legitimately carries one reviewed command per dispatch, one per arm, while the frozen
+scientific design must stay byte-identical across all of them. Rewriting that design
+after dispatch is reported as `executed protocol design was rewritten after dispatch`.
+Legacy receipts carry no `design_digest` and are still checked against the full
+protocol byte for byte.
+
+Every receipt records its `precedence`, i.e. whether the timing of the design is
+machine-provable:
+
+| Value | Meaning |
+|---|---|
+| `preregistered` | The dispatch happened before the experiment started. |
+| `managed` | An earlier receipt already binds this exact design digest, so the design provably predates this dispatch. |
+| `post_start_result_free` | The experiment started outside the runner and no receipt binds the design. The design is still result-free, but the start order is unverified. |
+
+`post_start_result_free` is an **honest label, not a retroactive approval**: when the
+machine cannot prove the order, the receipt does not claim it did. It relaxes nothing
+downstream — PEIG, preregistration binding and manifest content binding are all
+re-run exactly as before.
+
+R9 retains one `execution_record` (`{arm, receipt, launch_seal, dry_run}`) per
+dispatch in `experiments[].execution_records`, not a single one. A `planned`
+experiment may not carry any record; a `done`/`failed` experiment must carry at
+least one; a `running` experiment may temporarily carry none (issued but not yet
+launched). Every record still binds the same frozen design and preregistration, and a
+preview record (`dry_run: true`) is never execution evidence.
 
 The ledger/key must be retained and protected by the operator. A same-user attacker
 can replace code, state, ledger or key; this is not a security sandbox. Direct
@@ -163,8 +221,9 @@ external installation directories are not modified by development.
 See [../README.md](../README.md) for issue/run/diagnose/scheduler-check commands.
 The managed boundary requires current scheduler input and seals its digest too.
 Each protocol outcome carries preregistration_id whose criterion exactly matches
-the frozen outcome observation. The runner returns execution_record (receipt,
-launch_seal, dry_run); R9 persists it before outcome analysis.
+the frozen outcome observation. The runner returns one execution_record (receipt,
+launch_seal, dry_run) per dispatch; R9 persists them in `execution_records` before
+outcome analysis.
 **预览（`run` 不带 `--execute`）是零副作用**：它不写 `consume` 事件、不扣 GPU 小时或 Pilot 次数、
 不占用一次性 Receipt，并返回 `preview: true`、`consumed: false`、`would_execute` 与 `budget`
 （预览明确说明"将要执行什么"）。正式 `--execute` 在外部命令启动前**原子消费**一次 Receipt，

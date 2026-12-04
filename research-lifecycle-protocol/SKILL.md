@@ -222,6 +222,16 @@ Domain Profile 是**可选**规则扩展，默认不激活。在 `<route|project
 要求当前 scheduler 与内容绑定的 manifest。正式 X3/X4 需要 PEIG `PASS`；前瞻性有界探索
 （X1/X2/pilot）用 `PILOT_ONLY`；`HOLD` 只影响被点名的 claim 验证。
 
+**收据许可的是一次派发，不是一张实验卡。** 签发的前置条件是该实验**尚无任何结果**，
+不是 `status == planned`：`status` 只是运行期遥测，一个实验可以合法地有多次派发
+（多臂基准逐臂签发、跨机复跑、中断后恢复）。真正不可破的是**结果之后补签**，
+那时报告拟合的正是它本应预测的数据。带 `arm` 的清单以「实验 + 臂」为派发身份，
+同一身份只消费一次；协议设计在多次派发之间必须逐字节相同，而每臂的已审命令可不同。
+收据记录 `precedence`（`preregistered` / `managed` / `post_start_result_free`），
+机器无法证明设计早于启动时如实标注，不追认、不放松任何后续门禁。
+各臂的 `execution_record` 收入 `experiments[].execution_records`，而非只留一条。
+详见 [references/execution-identifiability.md](references/execution-identifiability.md)。
+
 **冻结的东西不能自己改。** 预注册协议、判据、停止条件、实验预算、Anchor：Agent 不得自行
 修改，只能提请用户并留变更记录。
 

@@ -32,7 +32,7 @@ def diagnostic(s):
     return d
 
 
-def resources(s, directory, hours=None):
+def resources(s, directory, hours=None, arm=None):
     root=Path(directory);x=s['experiments'][-1];p=x['execution_protocol']
     files={'code':('mock_train.py','raise RuntimeError("test command must never be invoked")\n'),
            'config':('config.json',json.dumps({'execution_design':ex.config_binding(p)})),
@@ -42,6 +42,7 @@ def resources(s, directory, hours=None):
     manifest = dict(schema='execution-manifest@1',argv=['python3','mock_train.py'],cwd=str(root),env={},
                 gpu_devices=['0'],requested_hours=hours or (p['budget_hours'] if p['mode']=='formal' else p['pilot']['max_hours']),
                 files=[dict(kind=k,path=v[0]) for k,v in files.items()])
+    if arm: manifest['arm'] = arm
     p['scientific_review']['execution_digest']=ex.execution_review_digest(s,x,manifest)
     return manifest
 
@@ -189,7 +190,7 @@ class ExecutionTests(unittest.TestCase):
     def test_receipt_expiry(self):
         r=self.issue()['receipt'];out=managed_run(self.s,self.x['id'],self.manifest,r,self.ledger,now=r['expires_at']);self.assertEqual(out['errors'],['EXPIRED_RECEIPT'])
     def test_single_use_parallel_issued_receipts(self):
-        """Budget covers one real execution: the second receipt is refused.
+        """Budget covers one real execution: the second receipt for the same arm is refused.
 
         Rewritten after the preview fix: the old expectation relied on a *dry run* consuming the
         formal budget. Consumption is now exercised by a real (mocked) execution, so the invariant
@@ -198,7 +199,7 @@ class ExecutionTests(unittest.TestCase):
         first=self.issue()['receipt'];second=self.issue()['receipt']
         with patch.object(ex.subprocess,'run',return_value=subprocess.CompletedProcess([],0)):
             self.assertEqual(self.dispatch(first,execute=True)['status'],'PASS')
-        self.assertEqual(self.dispatch(second,execute=True)['errors'],['FORMAL_BUDGET_EXHAUSTED'])
+        self.assertEqual(self.dispatch(second,execute=True)['errors'],['EXECUTION_ALREADY_DISPATCHED'])
     def test_pilot_budget_cannot_reset_by_seed_id(self):
         self.x['execution_protocol']['mode']='pilot';self.manifest=resources(self.s,self.root)
         r=self.issue();self.assertEqual(r['status'],'PILOT_ONLY',r)
@@ -521,6 +522,93 @@ class AALGTests(unittest.TestCase):
         self.s['repairs'].append(dict(flaw='Capacity check',disposition='RUN_TEST',state_delta='Queue identifying comparison',closure='RESOLVED',targets=['C1'],diagnostic_protocol=self.d))
         m=resources(self.s,self.root);self.assertEqual(self.check()['status'],'PASS');out=issue(self.s,'X1',m,self.ledger);self.assertEqual(out['status'],'PASS',out)
         self.assertEqual(issue(self.s,'X1',m,self.ledger)['status'],'HOLD')
+
+
+class DispatchScopeTests(unittest.TestCase):
+    """A receipt is permission for **one dispatch**; a card that has started is not dead.
+
+    The previous precondition rejected any experiment whose status had left `planned`, which made
+    a multi-arm benchmark impossible to dispatch arm by arm. The invariant that must survive is
+    no-result-before-receipt, so these cases pin both sides of it.
+    """
+
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.root=Path(self.tmp.name)
+        self.s=fixture()['state'];self.x=self.s['experiments'][-1]
+        self.ledger=ex.Ledger(self.root/'ledger')
+    def issue(self,manifest,now=100): return issue(self.s,self.x['id'],manifest,self.ledger,now=now)
+    def launched(self,manifest,receipt,now=101):
+        with patch.object(ex.subprocess,'run',return_value=subprocess.CompletedProcess([],0)):
+            return managed_run(self.s,self.x['id'],manifest,receipt,self.ledger,execute=True,now=now)
+    def test_running_result_free_experiment_can_receive_a_receipt(self):
+        self.x['status']='running'
+        out=self.issue(resources(self.s,self.root))
+        self.assertEqual(out['status'],'PASS',out)
+        self.assertEqual(out['receipt']['precedence'],'post_start_result_free')
+    def test_running_experiment_with_a_result_is_refused(self):
+        self.x['status']='running';self.x['result']='First arm finished'
+        errors=self.issue(resources(self.s,self.root))['errors']
+        self.assertTrue(any('POST_EXECUTION_PREREGISTRATION' in e for e in errors),errors)
+    def test_finished_experiment_is_refused(self):
+        self.x['status']='done'
+        errors=self.issue(resources(self.s,self.root))['errors']
+        self.assertTrue(any('EXECUTION_FINISHED' in e for e in errors),errors)
+    def test_two_arms_of_one_protocol_dispatch_in_turn(self):
+        self.x['status']='running'
+        first_manifest=resources(self.s,self.root,hours=1,arm='Psi')
+        first=self.issue(first_manifest)['receipt']
+        self.assertEqual(self.launched(first_manifest,first)['status'],'PASS')
+        second=self.issue(resources(self.s,self.root,hours=1,arm='matched'))
+        self.assertEqual(second['status'],'PASS',second)
+        self.assertEqual(second['receipt']['precedence'],'managed')
+        self.assertEqual(self.issue(first_manifest)['errors'],['EXECUTION_ALREADY_DISPATCHED: this arm already holds a consumed receipt'])
+    def test_second_arm_cannot_exceed_the_protocol_budget(self):
+        self.x['status']='running'
+        first_manifest=resources(self.s,self.root,hours=2,arm='Psi')
+        first=self.issue(first_manifest)['receipt']
+        self.assertEqual(self.launched(first_manifest,first)['status'],'PASS')
+        errors=self.issue(resources(self.s,self.root,hours=1,arm='matched'))['errors']
+        self.assertTrue(any('FORMAL_BUDGET_EXHAUSTED' in e for e in errors),errors)
+    def test_arm_outside_the_frozen_protocol_is_refused(self):
+        errors=self.issue(resources(self.s,self.root,arm='Nope'))['errors']
+        self.assertTrue(any('UNKNOWN_ARM' in e for e in errors),errors)
+    def test_unlabelled_dispatch_cannot_follow_an_arm(self):
+        self.x['status']='running'
+        arm_manifest=resources(self.s,self.root,hours=1,arm='Psi')
+        self.assertEqual(self.launched(arm_manifest,self.issue(arm_manifest)['receipt'])['status'],'PASS')
+        errors=self.issue(resources(self.s,self.root,hours=1))['errors']
+        self.assertEqual(errors,['EXECUTION_IDENTITY_AMBIGUOUS: experiment-level and arm-level consumptions cannot be mixed'])
+    def test_receipt_issued_before_the_design_binding_still_runs(self):
+        self.x['status']='running'
+        manifest=resources(self.s,self.root,hours=1,arm='Psi')
+        receipt=self.issue(manifest)['receipt']
+        receipt['binding'].pop('design_digest')
+        value=dict(receipt);value.pop('seal')
+        receipt['seal']=self.ledger.seal(value)
+        with self.ledger.locked():
+            self.ledger.append({'kind':'issue','family':receipt['family'],'receipt':receipt,
+                                'budget_hours':2,'diagnosis_seal':None})
+        out=managed_run(self.s,self.x['id'],manifest,receipt,self.ledger,execute=False,now=101)
+        self.assertEqual(out['status'],'PASS',out)
+    def test_running_without_record_is_a_valid_pre_dispatch_state(self):
+        self.x['status']='running'
+        self.assertTrue(sc.check_state(self.s).ok,sc.check_state(self.s).as_dict())
+    def test_records_for_each_dispatched_arm_are_accepted(self):
+        self.x['status']='running'
+        first_manifest=resources(self.s,self.root,hours=1,arm='Psi')
+        first_run=self.launched(first_manifest,self.issue(first_manifest)['receipt'])
+        second_manifest=resources(self.s,self.root,hours=1,arm='matched')
+        second_run=self.launched(second_manifest,self.issue(second_manifest)['receipt'])
+        state=copy.deepcopy(self.s);state['experiments'][-1]['execution_records']=[first_run['execution_record'],second_run['execution_record']]
+        self.assertTrue(sc.check_state(state).ok,sc.check_state(state).as_dict())
+        self.assertEqual(ex.verify_result_execution(state,self.ledger),[])
+    def test_preview_record_is_not_execution_provenance(self):
+        self.x['status']='running'
+        manifest=resources(self.s,self.root,hours=1,arm='Psi')
+        dry=managed_run(self.s,self.x['id'],manifest,self.issue(manifest)['receipt'],self.ledger,execute=False,now=101)
+        state=copy.deepcopy(self.s);state['experiments'][-1]['execution_records']=[dry['execution_record']]
+        self.assertFalse(sc.check_state(state).ok)
+        self.assertTrue(ex.verify_result_execution(state,self.ledger))
 
 
 class InstallationTests(unittest.TestCase):

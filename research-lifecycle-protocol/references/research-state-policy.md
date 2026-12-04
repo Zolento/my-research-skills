@@ -877,12 +877,15 @@ and AALG. Preserve all eight collections, R0–R14 and existing S/V/EO rules.
 | `assurance[]` | `id`, `target`, `severity`, `risk_type` | R7 attack identity and affected scope |
 | `uncertainties[]` | `target`, `risk_type` | R7/R8 explicit high/critical scientific risk |
 | `experiments[]` | `execution_protocol` | R8 prospective identifying design, permission class and review |
-| `experiments[]` | `execution_record` | R9 returned managed launch receipt/seal; R9.O checks it |
+| `experiments[]` | `execution_records`（旧值 `execution_record` 仍可读） | R9 retained managed launch records, one per dispatch; R9.O checks them |
 | `repairs[]` | `diagnostic_protocol` | R10 decision-bearing diagnostic proposal; Scheduler consumes AALG |
 | `evidence[]` | `diagnostic_observation` | R9/R11 source-bound independent observation: kind/location/content/digest |
 
-`execution_record` is exactly receipt/launch_seal/dry_run. A dry run is telemetry;
-it cannot populate a running/done scientific experiment. EX1 checks schema and
+Each entry of `execution_records` is exactly receipt/launch_seal/dry_run (a dispatch may
+also carry the `arm` it ran). A dry run is telemetry; it cannot populate a
+running/done scientific experiment. A `planned` experiment carries none; a
+`done`/`failed` experiment carries at least one; a `running` experiment may carry
+none yet (issued, not launched). EX1 checks schema and
 content projection against the immutable receipt, not a local signing key. The
 managed runner and outcome CLI additionally authenticate issuance/consumption
 against the route ledger. Library callers must explicitly call
