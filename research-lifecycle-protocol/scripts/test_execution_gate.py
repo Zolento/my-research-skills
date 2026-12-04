@@ -625,8 +625,9 @@ class ReissueChannelTests(unittest.TestCase):
         self.s=fixture()['state'];self.x=self.s['experiments'][-1];self.x['status']='running'
         self.ledger=ex.Ledger(self.root/'ledger')
     def authorize(self,**over):
-        value={'reviewer':'PI','reason':'split one arm across two hosts','purpose':'continuation',
-               'scope':'Psi','expires_at':10_000,'max_extra_runs':1,'max_extra_hours':2}
+        value={'reviewer':'PI','reason':'split one arm across two hosts',
+               'source':"session message 2026-12-04 16:56: 'start'",
+               'purpose':'continuation','scope':'Psi','expires_at':10_000,'max_extra_runs':1,'max_extra_hours':2}
         value.update(over);self.x['reissue_authorization']=value;return value
     def issue(self,manifest,now=100): return issue(self.s,self.x['id'],manifest,self.ledger,now=now)
     def launched(self,manifest,receipt,now=101):
@@ -638,7 +639,7 @@ class ReissueChannelTests(unittest.TestCase):
         self.assertEqual(out['status'],'PASS',out)
         return manifest,out
 
-    def test_same_identity_without_an_envelope_is_still_refused(self):
+    def test_same_identity_without_an_envelope_is_refused(self):
         self.first()
         errors=self.issue(resources(self.s,self.root,hours=1,arm='Psi'),now=200)['errors']
         self.assertIn('EXECUTION_ALREADY_DISPATCHED: this arm already holds a consumed receipt',errors)
@@ -688,17 +689,67 @@ class ReissueChannelTests(unittest.TestCase):
 
     def test_envelope_shape_is_validated(self):
         self.authorize(purpose='whatever')
-        errors=eg.state_errors(self.s)
-        self.assertTrue(any('purpose must be one of' in e for e in errors),errors)
+        self.assertTrue(any('purpose must be one of' in e for e in eg.state_errors(self.s)))
+        self.x['reissue_authorization'].pop('source')
+        self.assertTrue(any('missing: source' in e for e in eg.state_errors(self.s)))
+        self.authorize(kind='override',clear=['POST_EXECUTION_PREREGISTRATION'],max_extra_runs=0,max_extra_hours=0)
+        self.assertTrue(any('cannot clear' in e for e in eg.state_errors(self.s)))
 
-    def test_every_earlier_record_of_the_identity_must_be_kept(self):
-        records=[{'receipt':{'id':'r1'},'launch_seal':'a','dry_run':False},
-                 {'receipt':{'id':'r2','reissue':{'prior_receipt_id':'r1'}},'launch_seal':'b','dry_run':False}]
-        self.x['execution_records']=records
-        self.assertFalse(any('replica record' in e for e in eg.state_errors(self.s)))
-        self.x['execution_records']=[records[1]]
-        self.assertTrue(any('replica record must retain the record it replicates' in e for e in eg.state_errors(self.s)))
+    def test_arm_receipt_survives_another_arms_issue(self):
+        a=resources(self.s,self.root,hours=1,arm='Psi'); first=self.issue(a,now=100)
+        self.assertEqual(first['status'],'PASS',first)
+        b=resources(self.s,self.root,hours=1,arm='matched'); self.assertEqual(self.issue(b,now=100)['status'],'PASS')
+        with patch.object(ex.subprocess,'run',return_value=subprocess.CompletedProcess([],0)):
+            out=ex.run(self.s,self.x['id'],a,first['receipt'],self.ledger,scheduler=scheduler_for(self.s),execute=False,now=101)
+        self.assertEqual(out['status'],'PASS',out)
 
+    def test_scheduler_rebuild_does_not_invalidate_a_receipt(self):
+        a=resources(self.s,self.root,hours=1,arm='Psi'); r=self.issue(a,now=100)['receipt']
+        with patch.object(ex.subprocess,'run',return_value=subprocess.CompletedProcess([],0)):
+            stale=dict(scheduler_for(self.s),state_version=self.s['state_version']+1)
+            self.assertEqual(ex.run(self.s,self.x['id'],a,r,self.ledger,scheduler=stale,execute=False,now=101)['status'],'PASS')
+            changed=dict(scheduler_for(self.s));changed['next_actions']=[dict(action='R6',type='discovery',target='H1',eig='high',cost='low')]
+            bad=ex.run(self.s,self.x['id'],a,r,self.ledger,scheduler=changed,execute=False,now=102)
+        self.assertTrue(any('SCHEDULER_RECEIPT_MISMATCH' in e for e in bad['errors']),bad)
+
+    def test_an_abandoned_segment_does_not_block_the_replica(self):
+        self.authorize(max_extra_runs=1)
+        first_manifest,first=self.first()          # consumed, then the machine died before writing a record
+        second_manifest=resources(self.s,self.root,hours=1,arm='Psi')
+        second=self.issue(second_manifest,now=200);self.assertEqual(second['status'],'PASS',second)
+        run=self.launched(second_manifest,second['receipt'],now=201)
+        state=copy.deepcopy(self.s);state['experiments'][-1]['execution_records']=[run['execution_record']]
+        self.assertTrue(sc.check_state(state).ok,sc.check_state(state).as_dict())
+        self.assertFalse(any('replica' in e for e in ex.verify_result_execution(state,self.ledger)))
+
+    def test_replica_must_name_a_consumed_dispatch(self):
+        self.x['execution_records']=[{'receipt':{'id':'r2','reissue':{'prior_receipt_id':'r1'}},'launch_seal':'b','dry_run':False}]
+        self.assertTrue(any('never consumed' in e for e in ex.verify_result_execution(self.s,self.ledger)))
+        with self.ledger.locked():
+            self.ledger.append({'kind':'consume','family':'f','receipt_id':'r1','experiment_id':self.x['id'],
+                                'arm':'Psi','permission':'PASS','hours':1,'dry_run':False,'timestamp':100})
+        self.assertFalse(any('never consumed' in e for e in ex.verify_result_execution(self.s,self.ledger)))
+
+    def test_legacy_record_is_quarantined_not_blocking(self):
+        m=resources(self.s,self.root,hours=1,arm='Psi');rec=self.launched(m,self.issue(m,now=100)['receipt'])['execution_record']
+        self.x['execution_records']=[dict(rec,provenance='legacy_unverified')]
+        self.assertTrue(any('legacy mark contradicts the ledger' in e for e in ex.verify_result_execution(self.s,self.ledger)))
+        state=copy.deepcopy(self.s);state['experiments'][-1]['execution_records']=[{'receipt':{'id':'legacy1'},'launch_seal':'x','dry_run':False,'provenance':'legacy_unverified'}]
+        self.assertEqual(ex.verify_result_execution(state,self.ledger),[])
+        self.assertEqual(ex.verify_result_execution(state,self.ledger,experiment_id='other'),[])
+
+    def test_override_clears_only_operational_staleness(self):
+        self.authorize(kind='override',clear=['STALE_SCHEDULER'],max_extra_runs=0,max_extra_hours=0)
+        stale=dict(scheduler_for(self.s),state_version=self.s['state_version']+1)
+        out=ex.issue(self.s,self.x['id'],resources(self.s,self.root,hours=1,arm='Psi'),self.ledger,scheduler=stale,now=100)
+        self.assertEqual(out['status'],'PASS',out)
+        self.assertEqual(out['receipt']['override']['clear'],['STALE_SCHEDULER'])
+
+    def test_override_cannot_clear_a_scientific_gate(self):
+        self.first();self.x['result']='arm finished'
+        self.authorize(kind='override',clear=['STALE_SCHEDULER'],max_extra_runs=0,max_extra_hours=0)
+        errors=self.issue(resources(self.s,self.root,hours=1,arm='Psi'),now=200)['errors']
+        self.assertTrue(any('POST_EXECUTION_PREREGISTRATION' in e for e in errors),errors)
 
 class InstallationTests(unittest.TestCase):
     def test_complete_copy_preserves_schemas_templates_and_cli(self):

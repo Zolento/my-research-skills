@@ -51,6 +51,23 @@
   `execution_records`；缺失时 EX1 报
   `a replica record must retain the record it replicates`，避免「两跑取优」。
 
+### Fixed
+
+- **收据不再绑定整条链路。** `binding.state_digest`（整份 state）改为 `scientific_digest`
+  （实验卡去掉易变字段 + 目标 lineage + 冻结设计）；调度器绑定从整文件改为
+  `next_actions` + EIG 记录的语义投影。结果：为另一臂签发、写别的实验记录、重建调度器
+  都不再作废在途收据，多机可以并行准备与派发；设计/预注册/目标卡移动仍然立即失效。
+  旧收据（无 `scientific_digest`）保留整份 state 的旧契约，不被静默重解释。
+- **历史缺口可隔离。** 记录可标 `provenance: legacy_unverified`：全路由扫描跳过它，
+  但它不能为任何新结果背书（`a quarantined record cannot back a new result`），
+  与账本矛盾时判 `legacy mark contradicts the ledger`。结果回写的溯源校验也收窄到
+  本次 packet 的实验，一条旧缺口不再阻塞其他实验。
+- **崩溃分段不再卡住复本。** 「必须保留 prior 记录」从 EX1 移到账本校验：prior 有记录
+  则必须保留；机器在 consume 后死亡（账本有消费、state 无记录）视为合法放弃，不阻塞；
+  prior 从未消费则判 `replica names a dispatch that was never consumed`。
+- **人类授权统一为两类。** `reissue_authorization` 增加 `kind`（`reissue`/`override`）与
+  必填 `source`；`override` 只能清 `STALE_SCHEDULER`，且不得授予算力。科学门禁不在白名单。
+
 ### Docs
 
 - `references/execution-identifiability.md` 新增「派发范围：一份收据许可一次派发」与

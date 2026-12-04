@@ -326,37 +326,63 @@ def dispatch_arm(manifest):
     return arm.strip() if isinstance(arm, str) and arm.strip() else None
 
 
-REISSUE_FIELDS = ('reviewer', 'reason', 'purpose', 'scope', 'expires_at', 'max_extra_runs', 'max_extra_hours')
+REISSUE_FIELDS = ('reviewer', 'reason', 'source', 'scope', 'expires_at', 'max_extra_runs', 'max_extra_hours')
+REISSUE_OPTIONAL = ('kind', 'purpose', 'clear')
 REISSUE_PURPOSES = ('continuation', 'replica', 'retry', 'capacity')
+HUMAN_KINDS = ('reissue', 'override')
+# An override may only clear operational staleness. Scientific gates (PEIG, result-free,
+# preregistration, design digest) are not reachable from here by construction.
+OPERATIONAL_OVERRIDABLE = ('STALE_SCHEDULER',)
 
 
 def reissue_shape_errors(value):
-    """Shape of the human second-signature authorization.
+    """Shape of the human authorization: a bounded repeat, or an operational override.
 
-    It is operational: it authorises a bounded repeat dispatch or extra compute, and it is
-    never part of the scientific design (see `review_digest`).
+    It is operational: it authorises a bounded repeat dispatch, extra compute, or the
+    clearing of an explicitly named operational gate. It is never part of the scientific
+    design (see `review_digest`).
     """
-    if not isinstance(value, dict): return ['reissue_authorization must be an object']
-    if set(value) != set(REISSUE_FIELDS):
-        return ['reissue_authorization must contain exactly ' + ', '.join(REISSUE_FIELDS)]
+    if not isinstance(value, dict): return ['human authorization must be an object']
+    unknown = set(value) - set(REISSUE_FIELDS) - set(REISSUE_OPTIONAL)
+    if unknown: return ['human authorization has unknown fields: ' + ', '.join(sorted(unknown))]
+    missing = [f for f in REISSUE_FIELDS if f not in value]
+    if missing: return ['human authorization is missing: ' + ', '.join(missing)]
     errors = []
-    for field in ('reviewer', 'reason', 'scope'):
-        if not eo.text(value.get(field)): errors.append('reissue_authorization.' + field + ' must be non-empty text')
-    if value.get('purpose') not in REISSUE_PURPOSES:
-        errors.append('reissue_authorization.purpose must be one of ' + ', '.join(REISSUE_PURPOSES))
+    kind = value.get('kind', 'reissue')
+    if kind not in HUMAN_KINDS: errors.append('kind must be one of ' + ', '.join(HUMAN_KINDS))
+    for field in ('reviewer', 'reason', 'source', 'scope'):
+        if not eo.text(value.get(field)): errors.append(field + ' must be non-empty text')
     if type(value.get('expires_at')) not in (int, float) or not math.isfinite(value['expires_at']) or value['expires_at'] <= 0:
-        errors.append('reissue_authorization.expires_at must be a positive epoch second')
+        errors.append('expires_at must be a positive epoch second')
     if type(value.get('max_extra_runs')) is not int or value['max_extra_runs'] < 0:
-        errors.append('reissue_authorization.max_extra_runs must be a non-negative integer')
-    if type(value.get('max_extra_hours')) not in (int, float) or not math.isfinite(value['max_extra_hours']) or value['max_extra_hours'] <= 0:
-        errors.append('reissue_authorization.max_extra_hours must be a positive number')
+        errors.append('max_extra_runs must be a non-negative integer')
+    if type(value.get('max_extra_hours')) not in (int, float) or not math.isfinite(value['max_extra_hours']) or value['max_extra_hours'] < 0:
+        errors.append('max_extra_hours must be a non-negative number')
+    if kind == 'override':
+        clear = value.get('clear')
+        if not isinstance(clear, list) or not clear: errors.append('an override must name the gates it clears')
+        elif set(clear) - set(OPERATIONAL_OVERRIDABLE): errors.append('an override cannot clear: ' + ', '.join(sorted(set(clear) - set(OPERATIONAL_OVERRIDABLE))))
+        if value.get('max_extra_runs') or value.get('max_extra_hours'): errors.append('an override grants no extra compute')
+    else:
+        if value.get('purpose') not in REISSUE_PURPOSES:
+            errors.append('purpose must be one of ' + ', '.join(REISSUE_PURPOSES))
+        if value.get('clear'): errors.append('only an override names gates')
+        if not value.get('max_extra_hours'): errors.append('a reissue needs a positive max_extra_hours')
     return errors
 
 
 def reissue_authorization(experiment):
-    """The recorded human authorization, or None when absent or malformed."""
+    """The recorded human authorization, or None when absent, malformed or an override."""
     value = experiment.get('reissue_authorization')
     if value is None or reissue_shape_errors(value): return None
+    return None if value.get('kind', 'reissue') == 'override' else value
+
+
+def human_override(experiment, now):
+    """A live override envelope that may clear the operational gates it names."""
+    value = experiment.get('reissue_authorization')
+    if not isinstance(value, dict) or value.get('kind') != 'override' or reissue_shape_errors(value): return None
+    if value['expires_at'] <= now: return None
     return value
 
 
@@ -429,7 +455,7 @@ def state_errors(state):
             # A running experiment may carry zero records (issued, not launched yet) or
             # several (one per arm). Each record still has to be an authenticated,
             # non-dry-run execution of exactly this protocol and preregistration.
-            if not isinstance(record, dict) or set(record) - {'arm'} != {'receipt','launch_seal','dry_run'}:
+            if not isinstance(record, dict) or set(record) - {'arm','provenance'} != {'receipt','launch_seal','dry_run'}:
                 errors.append(x['id'] + ': executed protocol requires managed execution record')
                 continue
             if type(record['dry_run']) is not bool:
@@ -455,15 +481,6 @@ def state_errors(state):
                 errors.append(x['id'] + ': executed/preregistered contents differ from receipt')
             if record['dry_run']: errors.append(x['id'] + ': dry-run is telemetry, never scientific evidence')
             elif not eo.text(record.get('launch_seal')): errors.append(x['id'] + ': real execution requires a launch seal')
-        # A repeated dispatch must not be able to replace the run it repeats: both results
-        # stay in the state, so the comparison can never be "keep the better one".
-        receipt_ids = {(r.get('receipt') or {}).get('id') for r in records
-                       if isinstance(r, dict) and isinstance(r.get('receipt'), dict)}
-        for record in records:
-            receipt = record.get('receipt') if isinstance(record, dict) else None
-            reissue = receipt.get('reissue') if isinstance(receipt, dict) else None
-            if isinstance(reissue, dict) and reissue.get('prior_receipt_id') not in receipt_ids:
-                errors.append(x['id'] + ': a replica record must retain the record it replicates')
         r = x.get('outcome_analysis')
         if r:
             old = eo.index(r['validation_context'], 'experiments').get(x['id'], {})
@@ -492,6 +509,43 @@ def actual_eig(receipt):
     elif unexpected or any(v['before'] and any(v['before'].get(k) != v['after'].get(k) for k in ('interpretation','scope','depends_on')) for v in changes): rating = 'low'
     else: rating = 'zero'
     return delta, rating
+
+
+VOLATILE_EXPERIMENT_FIELDS = ('status', 'result', 'result_at_state_version', 'result_pending',
+                             'outcome_analysis', 'execution_records', 'execution_record',
+                             'reissue_authorization', 'notes')
+
+
+def scientific_projection(state, experiment):
+    """What one dispatch actually depends on: this card's science and its target lineage.
+
+    Binding a receipt to the whole state makes any write -- another experiment's record,
+    this experiment's status, a per-arm review update -- invalidate every outstanding
+    receipt, which serialises multi-host dispatch. A receipt must survive bookkeeping and
+    still die when the design, the preregistration or a target it rests on moves.
+    """
+    claims, hypotheses = eo.index(state, 'claims'), eo.index(state, 'hypotheses')
+    roots = list(experiment.get('claim_targeted') or []) + list(experiment.get('hypothesis_targeted') or [])
+    lineage = target_lineage(state, roots)
+    card = {k: v for k, v in experiment.items() if k not in VOLATILE_EXPERIMENT_FIELDS}
+    if card.get('execution_protocol'):
+        # The reviewed per-command block belongs to one dispatch, not to the design; only the
+        # frozen design may invalidate a receipt that is already in flight.
+        card['execution_protocol_design'] = review_digest(card.pop('execution_protocol'))
+    return {'experiment': card,
+            'targets': {'claims': {k: claims[k] for k in lineage if k in claims},
+                        'hypotheses': {k: hypotheses[k] for k in lineage if k in hypotheses}}}
+
+
+def scheduler_projection(scheduler):
+    """Semantic scheduler content: what it asks for and what it calibrated.
+
+    `state_version` and `active_runs` move on every write; binding to them would make a
+    rebuild for one arm invalidate another arm's receipt that is already in flight.
+    """
+    scheduler = scheduler or {}
+    return {'next_actions': scheduler.get('next_actions') or [],
+            'eig_records': (scheduler.get('eig_calibration') or {}).get('records') or []}
 
 
 def scheduler_check(state, scheduler):

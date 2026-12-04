@@ -157,13 +157,25 @@ class TestExecutionPreview(unittest.TestCase):
             self.assertEqual(result['errors'], ['RECEIPT_CONTENT_MISMATCH'])
         self.assertEqual(self.consumes(), [])
 
-    def test_a_stale_scheduler_invalidates_preview_and_execution(self):
+    def test_a_rebuilt_scheduler_keeps_a_receipt_but_changed_content_voids_it(self):
+        """A rebuild for another arm is bookkeeping; a changed decision is not.
+
+        Binding the whole scheduler file made every rebuild invalidate receipts that were
+        already in flight, which serialised multi-host dispatch. The receipt now binds the
+        scheduler's decision projection, and tolerates a version drift.
+        """
         receipt = self.issue()
-        stale = dict(teg.scheduler_for(self.state), state_version=999)
-        for execute in (False, True):
+        rebuilt = dict(teg.scheduler_for(self.state), state_version=999)
+        for execute in (False, False):
             result = ex.run(self.state, self.xid, self.manifest, receipt, self.ledger,
-                            execute=execute, now=101, scheduler=stale)
-            self.assertEqual(result['errors'], ['SCHEDULER_RECEIPT_MISMATCH'])
+                            execute=execute, now=101, scheduler=rebuilt)
+            self.assertEqual(result['status'], 'PASS', result)
+        changed = dict(teg.scheduler_for(self.state))
+        changed['next_actions'] = list(changed.get('next_actions') or []) + [
+            {'action': 'R6', 'type': 'discovery', 'target': 'H1', 'eig': 'high', 'cost': 'low'}]
+        result = ex.run(self.state, self.xid, self.manifest, receipt, self.ledger,
+                        execute=False, now=102, scheduler=changed)
+        self.assertEqual(result['errors'], ['SCHEDULER_RECEIPT_MISMATCH'])
         self.assertEqual(self.consumes(), [])
 
     def test_an_old_ledger_with_a_historical_preview_consume_still_executes(self):

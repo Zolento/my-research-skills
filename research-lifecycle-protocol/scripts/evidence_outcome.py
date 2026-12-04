@@ -983,11 +983,15 @@ def main(argv=None):
     try:
         state = read(args.state)
         if args.command in ('validate', 'apply'):
+            packet, analysis, audit = read(args.packet), read(args.analysis), read(args.audit)
+            subject = packet.get('experiment_id') if isinstance(packet, dict) else None
             if any(x.get('execution_protocol') and x['status'] != 'planned' for x in state['experiments']):
                 import experiment_execute
-                execution_errors = experiment_execute.verify_result_execution(state, experiment_execute.Ledger(args.execution_ledger or args.state.parent / '.execution'))
+                # Scope provenance to the experiment this result belongs to: a legacy gap in
+                # one experiment must not block applying another experiment's result.
+                execution_errors = experiment_execute.verify_result_execution(
+                    state, experiment_execute.Ledger(args.execution_ledger or args.state.parent / '.execution'), experiment_id=subject)
                 if execution_errors: raise ValueError('; '.join(execution_errors))
-            packet, analysis, audit = read(args.packet), read(args.analysis), read(args.audit)
             result = (validate(state, packet, analysis, audit, state_path=args.state)
                       if args.command == 'validate'
                       else apply(state, packet, analysis, audit, state_path=args.state))

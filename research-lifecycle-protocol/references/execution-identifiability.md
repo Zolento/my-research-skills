@@ -128,8 +128,9 @@ refund a reservation. A forced CUDA_VISIBLE_DEVICES mask binds the listed GPUs. 
 GPU-hours divided by device count enforces the local wall-clock envelope. Child
 stdout/stderr go to a retained run log, keeping CLI receipts structured.
 PEIG/AALG errors are structured JSON with nonzero exit codes (3 denied, 4 invalid
-input). A state change requires a new receipt. Result collection binds the original
-execution protocol; outcome application does not mint execution permission.
+input). A *scientific* change to what a dispatch depends on requires a new receipt;
+bookkeeping writes do not. Result collection binds the original execution protocol;
+outcome application does not mint execution permission.
 
 ### Dispatch scope: a receipt licenses one dispatch
 
@@ -181,6 +182,28 @@ machine cannot prove the order, the receipt does not claim it did. It relaxes no
 downstream — PEIG, preregistration binding and manifest content binding are all
 re-run exactly as before.
 
+### What a receipt is allowed to bind
+
+A receipt is bound to **what this dispatch depends on**, not to the whole route, so that
+unrelated work cannot void it and one bad record cannot poison the chain:
+
+| Bound | Not bound |
+|---|---|
+| the experiment card minus its volatile fields (`status`, `result*`, `outcome_analysis`, `execution_records`, the authorization) | the rest of `research-state.json` |
+| the target lineage the experiment rests on (its claims and hypotheses) | other experiments' records and telemetry |
+| the frozen design (`design_digest`), preregistration, data split, the reviewed files and the engine | the per-command `execution_digest`, which legitimately differs per arm |
+| the scheduler's decision projection (`next_actions` + EIG records) | `state_version` and `active_runs` |
+
+Two consequences follow, and both are deliberate:
+
+- **Issuing or reviewing one arm does not invalidate another arm's receipt.** A seven-arm
+  benchmark can be signed arm by arm, and the receipts can be prepared in advance.
+- **Rebuilding the scheduler for another experiment does not invalidate a receipt in
+  flight.** A changed decision projection still does; a version bump alone does not.
+
+A legacy receipt (no `scientific_digest`) keeps the old whole-state contract; it is not
+silently reinterpreted.
+
 ### Splitting one experiment across machines
 
 Real deployments split a benchmark in two different ways, and only one of them needs a
@@ -197,10 +220,15 @@ every audit:
 
 ```json
 {"reviewer": "<who signed>", "reason": "<why this repeat is legitimate>",
- "purpose": "continuation | replica | retry | capacity",
+ "source": "<the instruction this rests on, quoted>",
+ "kind": "reissue", "purpose": "continuation | replica | retry | capacity",
  "scope": "<arm id> | experiment | *",
  "expires_at": 1799999999, "max_extra_runs": 2, "max_extra_hours": 40}
 ```
+
+`source` is not decoration: it is the only field that says *what the human actually
+asked for*. An authorization without it is refused, so a reviewer string alone cannot
+manufacture permission.
 
 - `purpose` names what the repeat *is*: `continuation` (the arm is not finished),
   `retry` (the attempt failed and produced no result), `replica` (an independent
@@ -217,13 +245,33 @@ every audit:
 - Changing the envelope creates a new authorization digest. That is a new human
   decision with its own audit entry, not a quota reset the agent can perform silently.
 
-A repeated dispatch must not be able to replace the run it repeats. Every earlier
-record of the same identity stays in `execution_records`; a record whose receipt
-carries `reissue.prior_receipt_id` is refused by EX1 when that earlier record is
-missing (`a replica record must retain the record it replicates`). For `replica`, both
-results are reported as a replication, never as "the better of two runs"; for
-`continuation`, the segments together are one result, and only the final segment's
-receipt backs it.
+A repeated dispatch must not be able to replace the run it repeats. If the earlier
+segment produced a record, that record stays; if the machine died after consuming the
+receipt, the ledger shows the consume and the segment is legitimately abandoned
+(`ABANDONED_SEGMENT`), so a crash does not block the continuation. A replica naming a
+dispatch the ledger never consumed is refused (`replica names a dispatch that was never
+consumed`). For `replica`, both results are reported as a replication, never as "the
+better of two runs"; for `continuation`, the segments together are one result, and only
+the final segment's receipt backs it.
+
+### Human override: operational only
+
+The same envelope carries a second kind, `"kind": "override"`, with `"clear": [...]`
+naming the gates it releases. The whitelist is deliberately tiny:
+`STALE_SCHEDULER`. An override must grant no compute (`max_extra_runs = 0`,
+`max_extra_hours = 0`) and cannot name a scientific gate: PEIG, the result-free
+precondition, preregistration binding and the design digest are not reachable from it,
+by construction rather than by convention. Budget overruns use the `reissue` kind
+(`max_extra_hours`), never an override.
+
+### Quarantining an unverifiable historical record
+
+A record whose receipt the ledger cannot authenticate may be marked
+`"provenance": "legacy_unverified"`. It is skipped by the route-wide provenance scan,
+so it cannot block another experiment, but it is refused when it is the subject of a
+new result (`a quarantined record cannot back a new result`), and a mark that
+contradicts the ledger (the receipt *does* have events) is an error
+(`legacy mark contradicts the ledger`). The mark is a quarantine, not a pardon.
 
 R9 retains one `execution_record` (`{arm, receipt, launch_seal, dry_run}`) per
 dispatch in `experiments[].execution_records`, not a single one. A `planned`

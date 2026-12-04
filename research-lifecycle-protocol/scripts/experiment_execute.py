@@ -210,7 +210,8 @@ def manifest_binding(state, experiment, manifest, *, state_path=None):
     engine = {str(path.relative_to(eg.ROOT)): hashlib.sha256(path.read_bytes()).hexdigest() for path in sorted((eg.ROOT/'schemas').glob('*.json'))}
     for name in ('execution_gate.py','experiment_execute.py','mri_training.py','domain_profile.py','evidence_outcome.py','state_check.py'):
         engine['scripts/'+name] = hashlib.sha256((eg.ROOT/'scripts'/name).read_bytes()).hexdigest()
-    binding = {'state_digest': eo.digest(state), 'experiment_id': experiment['id'],
+    binding = {'scientific_digest': eo.digest(eg.scientific_projection(state, experiment)),
+            'experiment_id': experiment['id'],
             'experiment_design': {k: experiment.get(k) for k in ('stage','claim_targeted','hypothesis_targeted','alternative_targeted','code_commit','data_split','seed','metric','outcome_protocol')},
             'protocol_digest': eo.digest(experiment['execution_protocol']),
             # The frozen scientific design, without the reviewed per-command block. One protocol
@@ -320,7 +321,11 @@ def issue(state, experiment_id, manifest, ledger, now=None, scheduler=None, *, s
             gate = {'status': 'HOLD', 'errors': ['PREFLIGHT_REVISION_LIMIT: finite REDESIGN; no automatic card/document loop'], 'decision': 'REDESIGN'}
         if not sc.check_state(state).ok: gate = {'status':'HOLD','errors':gate.get('errors', []) + ['STATE_INVALID']}
         scheduling = eg.scheduler_check(state,scheduler or {})
-        if scheduling['status'] != 'PASS': gate = {'status':'HOLD','errors':gate.get('errors',[]) + ['SCHEDULER_GATE: ' + '; '.join(scheduling['errors'])]}
+        used_override = None
+        if scheduling['status'] != 'PASS':
+            override = eg.human_override(x, now)
+            if override and set(override['clear']) >= set(scheduling['errors']): used_override = override
+            else: gate = {'status':'HOLD','errors':gate.get('errors',[]) + ['SCHEDULER_GATE: ' + '; '.join(scheduling['errors'])]}
         dispatch = dispatch_errors(x, manifest)
         if dispatch: gate = {'status':'HOLD','errors':list(gate.get('errors', [])) + dispatch}
         diagnosis_seal, diagnostics = diagnostic_for(state, x, ledger)
@@ -383,7 +388,9 @@ def issue(state, experiment_id, manifest, ledger, now=None, scheduler=None, *, s
                    'permission':gate['status'],'family':family, 'requested_hours':manifest['requested_hours'],
                    'arm':eg.dispatch_arm(manifest), 'precedence':dispatch_precedence(x, ledger),
                    'reissue':reissue,
-                   'peig':gate, 'human_exception':exception, 'scheduler_digest':eo.digest(scheduler)}
+                   'peig':gate, 'human_exception':exception, 'override':used_override,
+                   'scheduler_digest':eo.digest(scheduler),
+                   'scheduler_projection_digest':eo.digest(eg.scheduler_projection(scheduler))}
         receipt['seal'] = ledger.seal(receipt)
         ledger.append({'kind':'issue','family':family,'receipt':receipt,'budget_hours':gate['budget_hours'],'diagnosis_seal':diagnosis_seal})
         return {'status':gate['status'], 'errors':[], 'receipt':receipt}
@@ -402,7 +409,13 @@ def run(state, experiment_id, manifest, receipt, ledger, execute=False, now=None
                        and e.get('dry_run') is not True for e in ledger.events)
         if not registered or consumed: return {'status':'HOLD','errors':['UNKNOWN_OR_USED_RECEIPT']}
         if now < receipt['issued_at'] or now >= receipt['expires_at']: return {'status':'HOLD','errors':['EXPIRED_RECEIPT']}
-        if eo.digest(scheduler) != receipt['scheduler_digest'] or eg.scheduler_check(state,scheduler or {})['status'] != 'PASS': return {'status':'HOLD','errors':['SCHEDULER_RECEIPT_MISMATCH']}
+        if 'scheduler_projection_digest' in receipt:
+            aligned = dict(scheduler or {}); aligned['state_version'] = state['state_version']
+            current = eo.digest(eg.scheduler_projection(scheduler))
+            if current != receipt['scheduler_projection_digest'] or eg.scheduler_check(state, aligned)['status'] != 'PASS':
+                return {'status':'HOLD','errors':['SCHEDULER_RECEIPT_MISMATCH']}
+        elif eo.digest(scheduler) != receipt['scheduler_digest'] or eg.scheduler_check(state,scheduler or {})['status'] != 'PASS':
+            return {'status':'HOLD','errors':['SCHEDULER_RECEIPT_MISMATCH']}
         failed = sum(e.get('kind') == 'preflight' and e.get('family') == receipt['family'] and e.get('gate_kind') == ('formal' if receipt['permission'] == 'PASS' else 'diagnostic') and e['result']['status'] == 'HOLD' for e in ledger.events)
         if failed >= ledger.policy['max_preflight_revisions']: return {'status':'HOLD','errors':['PREFLIGHT_REVISION_LIMIT']}
         issue_event = next(e for e in ledger.events if e.get('kind') == 'issue' and e['receipt'] == receipt)
@@ -414,8 +427,21 @@ def run(state, experiment_id, manifest, receipt, ledger, execute=False, now=None
         except (OSError, ValueError, TypeError) as exc: return {'status':'HOLD','errors':[str(exc)]}
         # A short-lived receipt issued before the design binding existed is still usable: its
         # binding simply has one field fewer, and the receipt TTL keeps that window small.
-        if 'design_digest' not in receipt['binding']: binding.pop('design_digest', None)
-        if binding != receipt['binding']: return {'status':'HOLD','errors':['RECEIPT_CONTENT_MISMATCH']}
+        expected = dict(receipt['binding'])
+        if 'design_digest' in expected and 'design_digest' in binding:
+            # Multi-dispatch: the frozen design is the contract, while the reviewed
+            # per-command block legitimately differs between arms and between runs.
+            binding.pop('protocol_digest', None); expected.pop('protocol_digest', None)
+        else:
+            # Legacy receipt: the whole protocol has to match byte for byte.
+            binding.pop('design_digest', None); expected.pop('design_digest', None)
+            binding['protocol_digest'] = eo.digest(x['execution_protocol'])
+            expected.setdefault('protocol_digest', binding['protocol_digest'])
+        if 'scientific_digest' not in expected:
+            binding.pop('scientific_digest', None); binding['state_digest'] = eo.digest(state)
+        else:
+            expected.pop('state_digest', None)
+        if binding != expected: return {'status':'HOLD','errors':['RECEIPT_CONTENT_MISMATCH']}
         gate = eg.peig(state, experiment_id)
         if not sc.check_state(state).ok or x['status'] not in ('planned','running') or not eg.result_free(x) or gate['status'] != receipt['permission']: return {'status':'HOLD','errors':['GATE_CHANGED']}
         # Recheck reservations under the same lock: issued receipts do not reserve yet.
@@ -426,7 +452,12 @@ def run(state, experiment_id, manifest, receipt, ledger, execute=False, now=None
         reissue = receipt.get('reissue')
         if any(e.get('arm') == identity for e in mine):
             if not isinstance(reissue, dict): return {'status':'HOLD','errors':['EXECUTION_ALREADY_DISPATCHED']}
-            problems = eg.reissue_problems(eg.reissue_authorization(x), experiment_id, identity, hours, ledger, now, exclude=receipt['id'])
+            auth = eg.reissue_authorization(x)
+            # The envelope that backed this receipt must still be the one on record; a
+            # replacement is a new human decision, not a way to refresh an old quota.
+            if auth is None or eo.digest(auth) != reissue.get('authorization_digest'):
+                return {'status':'HOLD','errors':['REISSUE_NOT_AUTHORIZED: authorization changed after issue']}
+            problems = eg.reissue_problems(auth, experiment_id, identity, hours, ledger, now, exclude=receipt['id'])
             if problems: return {'status':'HOLD','errors':problems}
         if (identity is None and any(e.get('arm') is not None for e in mine)) \
                 or (identity is not None and any(e.get('arm') is None for e in mine)):
@@ -513,10 +544,18 @@ def run(state, experiment_id, manifest, receipt, ledger, execute=False, now=None
         return {'status':'FAIL','errors':['EXECUTION_FAILED: '+str(exc)],'receipt_id':receipt['id'], 'execution_record':execution_record}
 
 
-def verify_result_execution(state, ledger):
+def verify_result_execution(state, ledger, experiment_id=None):
+    """Ledger-authenticated provenance for managed executions.
+
+    Scope: when `experiment_id` is given, only that experiment is checked, so a legacy gap
+    in one experiment cannot block applying another experiment's result. Records marked
+    `provenance: legacy_unverified` are skipped -- but only when the ledger has no event for
+    their receipt at all; a mark that contradicts the ledger is forged.
+    """
     errors = []
     with ledger.locked():
         for x in state['experiments']:
+            if experiment_id is not None and x['id'] != experiment_id: continue
             if not x.get('execution_protocol'): continue
             records, shape = eg.execution_records(x)
             errors.extend(x['id'] + ': ' + e for e in shape)
@@ -524,16 +563,34 @@ def verify_result_execution(state, ledger):
                 errors.append(x['id'] + ': missing execution record'); continue
             # A running experiment may carry no record yet: provenance is required where
             # evidence is produced (done/failed), not merely because a dispatch was issued.
+            receipt_ids = {(r.get('receipt') or {}).get('id') for r in records
+                           if isinstance(r, dict) and isinstance(r.get('receipt'), dict)}
             for record in records:
                 receipt = record.get('receipt') if isinstance(record, dict) else None
-                if not isinstance(record,dict) or set(record) - {'arm'} != {'receipt','launch_seal','dry_run'} or not isinstance(receipt,dict) or not receipt.get('id'):
+                if not isinstance(record,dict) or set(record) - {'arm','provenance'} != {'receipt','launch_seal','dry_run'} or not isinstance(receipt,dict) or not receipt.get('id'):
                     errors.append(x['id'] + ': missing execution record'); continue
+                touched = any(e.get('kind') in ('issue','consume') and (e.get('receipt_id') == receipt['id'] or (e.get('receipt') or {}).get('id') == receipt['id']) for e in ledger.events)
+                if record.get('provenance') == 'legacy_unverified':
+                    # A gap the operator explicitly quarantined: it may stay in the record for
+                    # history, but it can never authenticate a result and never blocks others.
+                    if touched: errors.append(x['id'] + ': legacy mark contradicts the ledger')
+                    elif experiment_id is not None: errors.append(x['id'] + ': a quarantined record cannot back a new result')
+                    continue
+                if record.get('provenance') not in (None, 'managed'):
+                    errors.append(x['id'] + ': unknown provenance label'); continue
                 issued = any(e.get('kind') == 'issue' and e['receipt'] == receipt for e in ledger.events)
                 consumed = any(e.get('kind') == 'consume' and e['receipt_id'] == receipt['id'] and e['seal'] == record['launch_seal'] and e['experiment_id'] == x['id'] and e['dry_run'] is False for e in ledger.events)
                 if not issued or not consumed or record['dry_run'] is not False: errors.append(x['id'] + ': unexecuted or forged execution provenance')
+                # A repeated dispatch must not replace the run it repeats. If the earlier
+                # segment produced a record, that record has to stay; if the machine died
+                # after consuming the receipt, the ledger shows it and the segment is
+                # legitimately abandoned (no result existed to keep).
+                reissue = receipt.get('reissue')
+                if isinstance(reissue, dict):
+                    prior = reissue.get('prior_receipt_id')
+                    if prior not in receipt_ids and not any(e.get('kind') == 'consume' and e.get('receipt_id') == prior and e.get('experiment_id') == x['id'] for e in ledger.events):
+                        errors.append(x['id'] + ': replica names a dispatch that was never consumed')
     return errors
-
-
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__); sub=parser.add_subparsers(dest='command',required=True)
     for command in ('issue','run','diagnose','scheduler-check'):
