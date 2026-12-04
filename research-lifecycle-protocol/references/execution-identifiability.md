@@ -140,7 +140,8 @@ produced **no result yet** (empty `result`, no `result_at_state_version`, no
 
 `status` is operational telemetry, not a scientific state. A single experiment can
 legitimately need several dispatches: a multi-arm benchmark dispatched arm by arm, a
-replica on another machine, a run resumed after a crash. Equating "started" with
+replica on another machine, a run resumed after a crash (the last two under the human
+envelope described below). Equating "started" with
 "resulted" makes a seven-arm benchmark impossible to sign arm by arm. What must stay
 impossible is **issuing after a result**: the report would then be fitted to the data
 it is supposed to predict. An experiment that already has a result (`status`
@@ -179,6 +180,50 @@ machine-provable:
 machine cannot prove the order, the receipt does not claim it did. It relaxes nothing
 downstream — PEIG, preregistration binding and manifest content binding are all
 re-run exactly as before.
+
+### Splitting one experiment across machines
+
+Real deployments split a benchmark in two different ways, and only one of them needs a
+human signature:
+
+| Split | Identity | Needs a human envelope? |
+|---|---|---|
+| Different **arms** on different hosts | `(experiment, arm)` differs per dispatch | No. Each arm is consumed once; all dispatches share one `budget_hours`, so the sum of the requested hours must fit it. |
+| Segments of **one execution** on different hosts | `(experiment, arm)` repeats | Yes. A continuation, a retry after a crash, or a replica each reuse the identity. |
+
+The second case is what `experiments[].reissue_authorization` exists for. It is a
+bounded, expiring, human-signed envelope, recorded in the state so it is visible in
+every audit:
+
+```json
+{"reviewer": "<who signed>", "reason": "<why this repeat is legitimate>",
+ "purpose": "continuation | replica | retry | capacity",
+ "scope": "<arm id> | experiment | *",
+ "expires_at": 1799999999, "max_extra_runs": 2, "max_extra_hours": 40}
+```
+
+- `purpose` names what the repeat *is*: `continuation` (the arm is not finished),
+  `retry` (the attempt failed and produced no result), `replica` (an independent
+  repeat) or `capacity` (extra compute for the same identity). The receipt copies it,
+  so the ledger distinguishes the three cases without reading prose.
+- `max_extra_runs` and `max_extra_hours` are counted from the ledger, including
+  already-issued and not-yet-expired receipts. A third attempt after the envelope is
+  spent reports `REISSUE_QUOTA_EXHAUSTED`; an attempt after `expires_at` reports
+  `REISSUE_EXPIRED`; an arm outside `scope` reports `REISSUE_SCOPE`.
+- Extra hours only raise the **compute** ceiling. The envelope never bypasses PEIG,
+  the result-free precondition, preregistration binding, the execution review or the
+  state/ledger gates: a reissue for an experiment that already has a result is still
+  refused with `POST_EXECUTION_PREREGISTRATION`.
+- Changing the envelope creates a new authorization digest. That is a new human
+  decision with its own audit entry, not a quota reset the agent can perform silently.
+
+A repeated dispatch must not be able to replace the run it repeats. Every earlier
+record of the same identity stays in `execution_records`; a record whose receipt
+carries `reissue.prior_receipt_id` is refused by EX1 when that earlier record is
+missing (`a replica record must retain the record it replicates`). For `replica`, both
+results are reported as a replication, never as "the better of two runs"; for
+`continuation`, the segments together are one result, and only the final segment's
+receipt backs it.
 
 R9 retains one `execution_record` (`{arm, receipt, launch_seal, dry_run}`) per
 dispatch in `experiments[].execution_records`, not a single one. A `planned`

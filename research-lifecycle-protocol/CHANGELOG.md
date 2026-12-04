@@ -36,10 +36,27 @@
   一条、`running` 可暂时为零。`state_check` 的 EX1、`verify_result_execution`
   与 `operational_reconcile` 同步支持多记录。
 
+### Added
+
+- **人工二次签发信封 `experiments[].reissue_authorization`。** 同一次执行拆到多台机器
+  （续跑、崩溃重试、独立复现）会重复使用同一个 `(experiment, arm)` 身份，因此需要一条
+  有界、带过期时间、写在状态里的人工授权：`reviewer` / `reason` / `purpose`
+  （`continuation|replica|retry|capacity`）/ `scope` / `expires_at` /
+  `max_extra_runs` / `max_extra_hours`。配额与额外工时从账本计数（含已签发未消费的收据），
+  越界分别报 `REISSUE_QUOTA_EXHAUSTED`、`REISSUE_EXPIRED`、`REISSUE_SCOPE`、
+  `REISSUE_HOURS_EXHAUSTED`。信封只放宽**算力上限**，绝不越过 PEIG、无结果前置条件、
+  预注册绑定、执行复核与状态/账本门禁；回执记录 `reissue` 的用途、序号与被续接的收据，
+  账本消费事件记录同一摘要。
+- **复本不得替换它所重复的执行。** 同一身份的每条早期记录都必须留在
+  `execution_records`；缺失时 EX1 报
+  `a replica record must retain the record it replicates`，避免「两跑取优」。
+
 ### Docs
 
-- `references/execution-identifiability.md` 新增「派发范围：一份收据许可一次派发」，
-  写明无结果前置条件、臂身份、`precedence` 取值与 `execution_records` 落盘规则。
+- `references/execution-identifiability.md` 新增「派发范围：一份收据许可一次派发」与
+  「把同一个实验拆到多台机器」：无结果前置条件、臂身份、`precedence` 取值、
+  `execution_records` 落盘规则，以及臂级切分（天然不同身份，无需授权）与同一次执行的
+  切分（需要人工信封）的判读差别。
 - `references/research-state-policy.md`、`references/evidence-outcome-contract.md`、
   `references/phase-r9-r11-experiment-loop.md`、`references/subagent-context.md`
   与 `SKILL.md` §1.5 同步为多派发语义。

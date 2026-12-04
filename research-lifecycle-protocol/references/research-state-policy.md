@@ -878,6 +878,7 @@ and AALG. Preserve all eight collections, R0–R14 and existing S/V/EO rules.
 | `uncertainties[]` | `target`, `risk_type` | R7/R8 explicit high/critical scientific risk |
 | `experiments[]` | `execution_protocol` | R8 prospective identifying design, permission class and review |
 | `experiments[]` | `execution_records`（旧值 `execution_record` 仍可读） | R9 retained managed launch records, one per dispatch; R9.O checks them |
+| `experiments[]` | `reissue_authorization` | Human second-signature envelope: bounded repeat dispatch of one identity (continuation/retry/replica) or extra compute; operational, never part of the design digest |
 | `repairs[]` | `diagnostic_protocol` | R10 decision-bearing diagnostic proposal; Scheduler consumes AALG |
 | `evidence[]` | `diagnostic_observation` | R9/R11 source-bound independent observation: kind/location/content/digest |
 

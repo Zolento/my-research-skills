@@ -611,6 +611,95 @@ class DispatchScopeTests(unittest.TestCase):
         self.assertTrue(ex.verify_result_execution(state,self.ledger))
 
 
+class ReissueChannelTests(unittest.TestCase):
+    """One experiment can be split across hosts in two ways, and only one needs a human.
+
+    Different arms are different identities (`test_two_arms_of_one_protocol_dispatch_in_turn`).
+    Segments of *one* execution reuse the identity, so they need a bounded, human-signed
+    envelope: continuation (the arm is not finished), retry (the attempt failed) or replica
+    (an independent repeat that must be reported as such).
+    """
+
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.root=Path(self.tmp.name)
+        self.s=fixture()['state'];self.x=self.s['experiments'][-1];self.x['status']='running'
+        self.ledger=ex.Ledger(self.root/'ledger')
+    def authorize(self,**over):
+        value={'reviewer':'PI','reason':'split one arm across two hosts','purpose':'continuation',
+               'scope':'Psi','expires_at':10_000,'max_extra_runs':1,'max_extra_hours':2}
+        value.update(over);self.x['reissue_authorization']=value;return value
+    def issue(self,manifest,now=100): return issue(self.s,self.x['id'],manifest,self.ledger,now=now)
+    def launched(self,manifest,receipt,now=101):
+        with patch.object(ex.subprocess,'run',return_value=subprocess.CompletedProcess([],0)):
+            return managed_run(self.s,self.x['id'],manifest,receipt,self.ledger,execute=True,now=now)
+    def first(self,hours=1,now=100):
+        manifest=resources(self.s,self.root,hours=hours,arm='Psi')
+        out=self.launched(manifest,self.issue(manifest,now=now)['receipt'],now=now+1)
+        self.assertEqual(out['status'],'PASS',out)
+        return manifest,out
+
+    def test_same_identity_without_an_envelope_is_still_refused(self):
+        self.first()
+        errors=self.issue(resources(self.s,self.root,hours=1,arm='Psi'),now=200)['errors']
+        self.assertIn('EXECUTION_ALREADY_DISPATCHED: this arm already holds a consumed receipt',errors)
+
+    def test_authorized_continuation_records_what_it_extends(self):
+        self.authorize()
+        _,first=self.first()
+        out=self.issue(resources(self.s,self.root,hours=1,arm='Psi'),now=200)
+        self.assertEqual(out['status'],'PASS',out)
+        reissue=out['receipt']['reissue']
+        self.assertEqual(reissue['purpose'],'continuation')
+        self.assertEqual(reissue['prior_receipt_id'],first['execution_record']['receipt']['id'])
+        self.assertEqual(reissue['ordinal'],1)
+        self.assertEqual(out['receipt']['arm'],'Psi')
+
+    def test_envelope_scope_and_expiry_are_enforced(self):
+        self.first()
+        self.authorize(scope='matched')
+        self.assertTrue(any('REISSUE_SCOPE' in e for e in self.issue(resources(self.s,self.root,hours=1,arm='Psi'),now=200)['errors']))
+        self.authorize(expires_at=150)
+        self.assertTrue(any('REISSUE_EXPIRED' in e for e in self.issue(resources(self.s,self.root,hours=1,arm='Psi'),now=200)['errors']))
+
+    def test_envelope_quota_is_finite(self):
+        self.authorize(max_extra_runs=1)
+        _,first=self.first()
+        manifest=resources(self.s,self.root,hours=1,arm='Psi')
+        second=self.issue(manifest,now=200)
+        self.assertEqual(second['status'],'PASS',second)
+        self.assertEqual(self.launched(manifest,second['receipt'],now=201)['status'],'PASS')
+        errors=self.issue(resources(self.s,self.root,hours=1,arm='Psi'),now=300)['errors']
+        self.assertTrue(any('REISSUE_QUOTA_EXHAUSTED' in e for e in errors),errors)
+
+    def test_envelope_hours_bound_the_extra_compute(self):
+        self.first(hours=2)
+        self.authorize(max_extra_hours=0.5)
+        errors=self.issue(resources(self.s,self.root,hours=1,arm='Psi'),now=200)['errors']
+        self.assertTrue(any('REISSUE_HOURS_EXHAUSTED' in e for e in errors),errors)
+        self.authorize(max_extra_hours=2)
+        self.assertEqual(self.issue(resources(self.s,self.root,hours=1,arm='Psi'),now=200)['status'],'PASS')
+
+    def test_envelope_never_bypasses_the_result_free_gate(self):
+        self.authorize()
+        self.first()
+        self.x['result']='arm finished'
+        errors=self.issue(resources(self.s,self.root,hours=1,arm='Psi'),now=200)['errors']
+        self.assertTrue(any('POST_EXECUTION_PREREGISTRATION' in e for e in errors),errors)
+
+    def test_envelope_shape_is_validated(self):
+        self.authorize(purpose='whatever')
+        errors=eg.state_errors(self.s)
+        self.assertTrue(any('purpose must be one of' in e for e in errors),errors)
+
+    def test_every_earlier_record_of_the_identity_must_be_kept(self):
+        records=[{'receipt':{'id':'r1'},'launch_seal':'a','dry_run':False},
+                 {'receipt':{'id':'r2','reissue':{'prior_receipt_id':'r1'}},'launch_seal':'b','dry_run':False}]
+        self.x['execution_records']=records
+        self.assertFalse(any('replica record' in e for e in eg.state_errors(self.s)))
+        self.x['execution_records']=[records[1]]
+        self.assertTrue(any('replica record must retain the record it replicates' in e for e in eg.state_errors(self.s)))
+
+
 class InstallationTests(unittest.TestCase):
     def test_complete_copy_preserves_schemas_templates_and_cli(self):
         import shutil

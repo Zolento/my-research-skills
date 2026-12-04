@@ -326,6 +326,72 @@ def dispatch_arm(manifest):
     return arm.strip() if isinstance(arm, str) and arm.strip() else None
 
 
+REISSUE_FIELDS = ('reviewer', 'reason', 'purpose', 'scope', 'expires_at', 'max_extra_runs', 'max_extra_hours')
+REISSUE_PURPOSES = ('continuation', 'replica', 'retry', 'capacity')
+
+
+def reissue_shape_errors(value):
+    """Shape of the human second-signature authorization.
+
+    It is operational: it authorises a bounded repeat dispatch or extra compute, and it is
+    never part of the scientific design (see `review_digest`).
+    """
+    if not isinstance(value, dict): return ['reissue_authorization must be an object']
+    if set(value) != set(REISSUE_FIELDS):
+        return ['reissue_authorization must contain exactly ' + ', '.join(REISSUE_FIELDS)]
+    errors = []
+    for field in ('reviewer', 'reason', 'scope'):
+        if not eo.text(value.get(field)): errors.append('reissue_authorization.' + field + ' must be non-empty text')
+    if value.get('purpose') not in REISSUE_PURPOSES:
+        errors.append('reissue_authorization.purpose must be one of ' + ', '.join(REISSUE_PURPOSES))
+    if type(value.get('expires_at')) not in (int, float) or not math.isfinite(value['expires_at']) or value['expires_at'] <= 0:
+        errors.append('reissue_authorization.expires_at must be a positive epoch second')
+    if type(value.get('max_extra_runs')) is not int or value['max_extra_runs'] < 0:
+        errors.append('reissue_authorization.max_extra_runs must be a non-negative integer')
+    if type(value.get('max_extra_hours')) not in (int, float) or not math.isfinite(value['max_extra_hours']) or value['max_extra_hours'] <= 0:
+        errors.append('reissue_authorization.max_extra_hours must be a positive number')
+    return errors
+
+
+def reissue_authorization(experiment):
+    """The recorded human authorization, or None when absent or malformed."""
+    value = experiment.get('reissue_authorization')
+    if value is None or reissue_shape_errors(value): return None
+    return value
+
+
+def reissue_scope_ok(auth, arm):
+    scope = auth['scope'].strip()
+    return scope in ('*', 'experiment') or (arm is not None and scope == arm)
+
+
+def reissue_usage(ledger, experiment_id, digest, now, exclude=None):
+    """Consumed repeats and pending (issued, unexpired) receipts under one authorization."""
+    consumed = [e for e in ledger.events if e.get('kind') == 'consume'
+                and e.get('experiment_id') == experiment_id and e.get('reissue_digest') == digest]
+    used = {e['receipt_id'] for e in consumed}
+    issued = [e for e in ledger.events if e.get('kind') == 'issue' and isinstance(e.get('receipt'), dict)
+              and (e['receipt'].get('reissue') or {}).get('authorization_digest') == digest
+              and e['receipt'].get('id') not in used and e['receipt'].get('id') != exclude
+              and e['receipt'].get('expires_at', 0) > now]
+    return {'runs': len(consumed), 'hours': sum(e.get('hours', 0) for e in consumed),
+            'pending': len(issued), 'pending_hours': sum(e['receipt'].get('requested_hours', 0) for e in issued)}
+
+
+def reissue_problems(auth, experiment_id, arm, requested_hours, ledger, now, exclude=None):
+    """Why a repeat dispatch or extra compute is not (or no longer) authorized."""
+    if auth is None: return ['REISSUE_NOT_AUTHORIZED: no recorded human authorization']
+    problems = []
+    if auth['expires_at'] <= now: problems.append('REISSUE_EXPIRED: authorization expired')
+    if not reissue_scope_ok(auth, arm): problems.append('REISSUE_SCOPE: authorization does not cover this arm')
+    usage = reissue_usage(ledger, experiment_id, eo.digest(auth), now, exclude=exclude)
+    if usage['runs'] + usage['pending'] >= auth['max_extra_runs']:
+        problems.append('REISSUE_QUOTA_EXHAUSTED: no extra run remains')
+    if usage['hours'] + usage['pending_hours'] + requested_hours > auth['max_extra_hours']:
+        problems.append('REISSUE_HOURS_EXHAUSTED: the extra-hour envelope is too small')
+    return problems
+
+
 def execution_records(experiment):
     """(records, shape_errors): legacy single `execution_record` or `execution_records`."""
     single, many = experiment.get('execution_record'), experiment.get('execution_records')
@@ -351,6 +417,9 @@ def state_errors(state):
         errors.extend(x['id'] + ': ' + e for e in schema_errors(p, 'preflight-protocol.schema.json'))
         records, shape = execution_records(x)
         errors.extend(x['id'] + ': ' + e for e in shape)
+        auth = x.get('reissue_authorization')
+        if auth is not None:
+            errors.extend(x['id'] + ': ' + e for e in reissue_shape_errors(auth))
         if x['status'] == 'planned' and records:
             errors.append(x['id'] + ': planned experiment cannot contain execution result')
         if x['status'] in ('done','failed') and not records:
@@ -386,6 +455,15 @@ def state_errors(state):
                 errors.append(x['id'] + ': executed/preregistered contents differ from receipt')
             if record['dry_run']: errors.append(x['id'] + ': dry-run is telemetry, never scientific evidence')
             elif not eo.text(record.get('launch_seal')): errors.append(x['id'] + ': real execution requires a launch seal')
+        # A repeated dispatch must not be able to replace the run it repeats: both results
+        # stay in the state, so the comparison can never be "keep the better one".
+        receipt_ids = {(r.get('receipt') or {}).get('id') for r in records
+                       if isinstance(r, dict) and isinstance(r.get('receipt'), dict)}
+        for record in records:
+            receipt = record.get('receipt') if isinstance(record, dict) else None
+            reissue = receipt.get('reissue') if isinstance(receipt, dict) else None
+            if isinstance(reissue, dict) and reissue.get('prior_receipt_id') not in receipt_ids:
+                errors.append(x['id'] + ': a replica record must retain the record it replicates')
         r = x.get('outcome_analysis')
         if r:
             old = eo.index(r['validation_context'], 'experiments').get(x['id'], {})
