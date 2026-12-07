@@ -234,7 +234,7 @@ Domain Profile 是**可选**规则扩展，默认不激活。在 `<route|project
 那条记录，不能「两跑取优」。协议设计在多次派发之间必须逐字节相同，而每臂的已审命令可不同。
 收据绑定的是**这次派发依赖的科学投影**，不是整条路由：写别的实验记录、改本实验 status、
 为另一臂更新复核摘要、重建调度器，都不会作废已在途的收据；只有设计、预注册或目标卡移动才会。
-人工授权只有 `reissue`（重复派发/额外算力）与 `override`（`STALE_SCHEDULER`，或用于旧 EIG 缺行的 `MISSING_EIG` + `targets`）两类，
+人工授权只有 `reissue`（重复派发/额外算力）与 `override`（`clear` 点名要放行的门禁码，`MISSING_EIG` 用 `targets` 点名实验，`permanent: true` 表示无到期）两类，
 且必须带 `source` 引用人的原话。
 收据记录 `precedence`（`preregistered` / `managed` / `post_start_result_free`），
 机器无法证明设计早于启动时如实标注，不追认、不放松任何后续门禁。

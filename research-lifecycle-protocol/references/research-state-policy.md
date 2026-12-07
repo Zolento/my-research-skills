@@ -878,7 +878,7 @@ and AALG. Preserve all eight collections, R0–R14 and existing S/V/EO rules.
 | `uncertainties[]` | `target`, `risk_type` | R7/R8 explicit high/critical scientific risk |
 | `experiments[]` | `execution_protocol` | R8 prospective identifying design, permission class and review |
 | `experiments[]` | `execution_records`（旧值 `execution_record` 仍可读） | R9 retained managed launch records, one per dispatch; R9.O checks them |
-| `experiments[]` | `reissue_authorization` | Human authorization: `kind: reissue` (bounded repeat dispatch / extra compute) or `kind: override` (only `STALE_SCHEDULER`, or `MISSING_EIG` with the exempted experiments in `targets`); `source` quotes the instruction; operational, never part of the design digest |
+| `experiments[]` | `reissue_authorization` | Human authorization: `kind: reissue` (bounded repeat dispatch / extra compute) or `kind: override` (`clear` names any gate codes; `targets` for `MISSING_EIG`; `permanent: true` omits `expires_at`); `source` quotes the instruction; never part of the design digest |
 | `experiments[]` | `execution_records[].provenance` | `legacy_unverified` quarantines a record the ledger cannot authenticate: skipped by the route scan, refused as the backing of a new result |
 | `repairs[]` | `diagnostic_protocol` | R10 decision-bearing diagnostic proposal; Scheduler consumes AALG |
 | `evidence[]` | `diagnostic_observation` | R9/R11 source-bound independent observation: kind/location/content/digest |

@@ -335,26 +335,42 @@ def issue(state, experiment_id, manifest, ledger, now=None, scheduler=None, *, s
                          else (e.get('experiment_id') == experiment_id if 'experiment_id' in e
                                else e.get('family') == family))
                     for e in ledger.events)
+        override = eg.human_override(x, now)
         gate = eg.peig(state, experiment_id)
         if holds >= ledger.policy['max_preflight_revisions']:
             gate = {'status': 'HOLD', 'errors': ['PREFLIGHT_REVISION_LIMIT: finite REDESIGN; no automatic card/document loop'], 'decision': 'REDESIGN'}
-        if not sc.check_state(state).ok: gate = {'status':'HOLD','errors':gate.get('errors', []) + ['STATE_INVALID']}
+        # A human authorization releases the gate codes it names; any code it leaves unnamed
+        # still blocks, and the decision is recorded on the receipt.
+        standing = eg.waived(override, gate.get('errors', []))
+        if gate['status'] == 'HOLD':
+            if standing:
+                gate = {'status': 'HOLD', 'errors': standing}
+            else:
+                formal = (x.get('execution_protocol') or {}).get('mode') == 'formal'
+                gate = {'status': 'PASS' if formal else 'PILOT_ONLY', 'errors': [],
+                        'unresolved_risks': gate.get('unresolved_risks', []),
+                        'design_digest': gate.get('design_digest'), 'budget_hours': gate['budget_hours']}
+        if not sc.check_state(state).ok:
+            block = eg.waived(override, ['STATE_INVALID'])
+            if block: gate = {'status':'HOLD','errors':gate.get('errors', []) + block}
         scheduling = eg.scheduler_check(state,scheduler or {})
-        override = eg.human_override(x, now)
         used_override = None
         if scheduling['status'] != 'PASS':
             if eg.override_covers(override, scheduling['errors']): used_override = override
             else: gate = {'status':'HOLD','errors':gate.get('errors',[]) + ['SCHEDULER_GATE: ' + '; '.join(scheduling['errors'])]}
-        dispatch = dispatch_errors(x, manifest)
+        dispatch = eg.waived(override, dispatch_errors(x, manifest))
         if dispatch: gate = {'status':'HOLD','errors':list(gate.get('errors', [])) + dispatch}
         diagnosis_seal, diagnostics = diagnostic_for(state, x, ledger)
+        diagnostics = eg.waived(override, diagnostics)
         if diagnostics: gate = {'status':'HOLD','errors':gate.get('errors', []) + diagnostics}
         if gate['status'] != 'HOLD':
             budget = gate['budget_hours']; requested = manifest.get('requested_hours', 0)
             auth = eg.reissue_authorization(x)
             authorized = auth is not None and eg.reissue_scope_ok(auth, identity) and auth['expires_at'] > now
             ceiling = budget + (auth['max_extra_hours'] if authorized else 0)
-            if type(requested) not in (float,int) or not 0 < requested <= ceiling: gate = {'status':'HOLD','errors':['REQUESTED_BUDGET_EXCEEDS_PROTOCOL']}
+            if type(requested) not in (float,int) or not 0 < requested <= ceiling:
+                block = eg.waived(override, ['REQUESTED_BUDGET_EXCEEDS_PROTOCOL'])
+                if block: gate = {'status':'HOLD','errors':block}
             spent = (effective_spend(ledger, family, 'PILOT_ONLY', experiment_id)
                      + effective_spend(ledger, family, 'PASS', experiment_id))
             mine = [e for e in spent if e['experiment_id'] == experiment_id]
@@ -364,14 +380,17 @@ def issue(state, experiment_id, manifest, ledger, now=None, scheduler=None, *, s
                          or (identity is not None and any(e.get('arm') is None for e in mine)))
                 duplicate = any(e.get('arm') == identity for e in mine)
                 if mixed:
-                    gate = {'status':'HOLD','errors':['EXECUTION_IDENTITY_AMBIGUOUS: experiment-level and arm-level consumptions cannot be mixed']}
+                    block = eg.waived(override, ['EXECUTION_IDENTITY_AMBIGUOUS: experiment-level and arm-level consumptions cannot be mixed'])
+                    if block: gate = {'status':'HOLD','errors':block}
                 else:
                     if duplicate:
                         problems = [] if auth is None else eg.reissue_problems(auth, experiment_id, identity, requested, ledger, now)
+                        problems = eg.waived(override, problems)
                         if problems:
                             gate = {'status':'HOLD','errors':problems}
                         elif auth is None:
-                            gate = {'status':'HOLD','errors':['EXECUTION_ALREADY_DISPATCHED: this arm already holds a consumed receipt']}
+                            block = eg.waived(override, ['EXECUTION_ALREADY_DISPATCHED: this arm already holds a consumed receipt'])
+                            if block: gate = {'status':'HOLD','errors':block}
                         else:
                             usage = eg.reissue_usage(ledger, experiment_id, None, now)
                             reissue = {'authorization_digest':eo.digest(auth), 'prior_receipt_id':mine[-1]['receipt_id'],
@@ -384,7 +403,9 @@ def issue(state, experiment_id, manifest, ledger, now=None, scheduler=None, *, s
                     if gate['status'] == 'PILOT_ONLY':
                         limits = x['execution_protocol']['pilot']
                         pilots = [e for e in spent if e['permission'] == 'PILOT_ONLY']
-                        if len(pilots) >= min(limits['max_runs'], ledger.policy['max_pilot_runs']) or sum(e['hours'] for e in pilots) + requested > min(limits['max_hours'],ledger.policy['max_pilot_hours']): gate = {'status':'HOLD','errors':['PILOT_BUDGET_EXHAUSTED']}
+                        if len(pilots) >= min(limits['max_runs'], ledger.policy['max_pilot_runs']) or sum(e['hours'] for e in pilots) + requested > min(limits['max_hours'],ledger.policy['max_pilot_hours']):
+                            block = eg.waived(override, ['PILOT_BUDGET_EXHAUSTED'])
+                            if block: gate = {'status':'HOLD','errors':block}
                     elif gate['status'] == 'PASS':
                         formal = [e for e in spent if e['permission'] == 'PASS']
                         prior_limits = [e['budget_hours'] for e in ledger.events
@@ -392,13 +413,17 @@ def issue(state, experiment_id, manifest, ledger, now=None, scheduler=None, *, s
                                         and ((e.get('family') == family)
                                              or (e.get('receipt', {}).get('binding', {}).get('experiment_id') == experiment_id))]
                         cap = min([budget] + prior_limits) + extra_hours
-                        if sum(e['hours'] for e in formal) + requested > cap: gate = {'status':'HOLD','errors':['FORMAL_BUDGET_EXHAUSTED']}
+                        if sum(e['hours'] for e in formal) + requested > cap:
+                            block = eg.waived(override, ['FORMAL_BUDGET_EXHAUSTED'])
+                            if block: gate = {'status':'HOLD','errors':block}
         binding = None
         if gate['status'] != 'HOLD':
             try:
                 binding = manifest_binding(state, x, manifest, state_path=state_path)
                 if x['execution_protocol']['scientific_review']['execution_digest'] != execution_review_digest(state,x,manifest): raise ValueError('EXECUTION_REVIEW_MISMATCH: review the actual argv and file contents')
-            except (OSError, ValueError, TypeError) as exc: gate = {'status':'HOLD','errors':[str(exc)]}
+            except (OSError, ValueError, TypeError) as exc:
+                block = eg.waived(override, [str(exc)])
+                if block: gate = {'status':'HOLD','errors':block}
         ledger.append({'kind':'preflight','experiment_id':experiment_id,'arm':identity,'family':family,'mode':(x.get('execution_protocol') or {}).get('mode'),'gate_kind':gate_kind,'result':gate})
         if gate['status'] == 'HOLD': return gate
         exception = x['execution_protocol'].get('human_exception')
@@ -470,7 +495,16 @@ def run(state, experiment_id, manifest, receipt, ledger, execute=False, now=None
             expected.pop('state_digest', None)
         if binding != expected: return {'status':'HOLD','errors':['RECEIPT_CONTENT_MISMATCH']}
         gate = eg.peig(state, experiment_id)
-        if not sc.check_state(state).ok or x['status'] not in ('planned','running') or not eg.result_free(x) or gate['status'] != receipt['permission']: return {'status':'HOLD','errors':['GATE_CHANGED']}
+        reasons = [] if sc.check_state(state).ok else ['STATE_INVALID']
+        if x['status'] not in ('planned','running'): reasons = reasons + ['STATUS_NOT_DISPATCHABLE']
+        if not eg.result_free(x): reasons = reasons + ['POST_EXECUTION_PREREGISTRATION']
+        # The gate may still report HOLD, but if every error it names is covered by the
+        # human authorization, the receipt was issued under that authorization and is not
+        # "changed" -- only an uncovered error counts as a change.
+        if gate['status'] != receipt['permission'] and eg.waived(exemption, list(gate.get('errors', []))):
+            reasons = reasons + ['GATE_CHANGED']
+        reasons = eg.waived(exemption, reasons)
+        if reasons: return {'status':'HOLD','errors':reasons}
         # Recheck reservations under the same lock: issued receipts do not reserve yet.
         spent = effective_spend(ledger, receipt['family'], receipt['permission'], experiment_id)
         p = x['execution_protocol']; hours = receipt['requested_hours']
@@ -478,17 +512,20 @@ def run(state, experiment_id, manifest, receipt, ledger, execute=False, now=None
         mine = [e for e in spent if e['experiment_id'] == experiment_id]
         reissue = receipt.get('reissue')
         if any(e.get('arm') == identity for e in mine):
-            if not isinstance(reissue, dict): return {'status':'HOLD','errors':['EXECUTION_ALREADY_DISPATCHED']}
+            if not isinstance(reissue, dict):
+                block = eg.waived(exemption, ['EXECUTION_ALREADY_DISPATCHED'])
+                if block: return {'status':'HOLD','errors':block}
             auth = eg.reissue_authorization(x)
             # The envelope that backed this receipt must still be the one on record; a
             # replacement is a new human decision, not a way to refresh an old quota.
             if auth is None or eo.digest(auth) != reissue.get('authorization_digest'):
                 return {'status':'HOLD','errors':['REISSUE_NOT_AUTHORIZED: authorization changed after issue']}
-            problems = eg.reissue_problems(auth, experiment_id, identity, hours, ledger, now, exclude=receipt['id'])
+            problems = eg.waived(exemption, eg.reissue_problems(auth, experiment_id, identity, hours, ledger, now, exclude=receipt['id']))
             if problems: return {'status':'HOLD','errors':problems}
         if (identity is None and any(e.get('arm') is not None for e in mine)) \
                 or (identity is not None and any(e.get('arm') is None for e in mine)):
-            return {'status':'HOLD','errors':['EXECUTION_IDENTITY_AMBIGUOUS']}
+            block = eg.waived(exemption, ['EXECUTION_IDENTITY_AMBIGUOUS'])
+            if block: return {'status':'HOLD','errors':block}
         # B2 裁定：先在**资源预算闸门之前**校验人工授权。授权只可解除"预算/资源"限制，
         # 绝不越过证据、完整性、预注册与执行资格门禁（那些检查在本函数与 PEIG 中位于此处之前/之外）。
         exception_ok = bool(receipt['human_exception']) and now < receipt['human_exception']['expires_at']
@@ -497,7 +534,9 @@ def run(state, experiment_id, manifest, receipt, ledger, execute=False, now=None
         if exception_ok:
             budget_gate = None
         elif receipt['permission'] == 'PILOT_ONLY':
-            if len(spent) >= min(p['pilot']['max_runs'],ledger.policy['max_pilot_runs']) or sum(e['hours'] for e in spent) + hours > min(p['pilot']['max_hours'],ledger.policy['max_pilot_hours']): return {'status':'HOLD','errors':['PILOT_BUDGET_EXHAUSTED']}
+            if len(spent) >= min(p['pilot']['max_runs'],ledger.policy['max_pilot_runs']) or sum(e['hours'] for e in spent) + hours > min(p['pilot']['max_hours'],ledger.policy['max_pilot_hours']):
+                block = eg.waived(exemption, ['PILOT_BUDGET_EXHAUSTED'])
+                if block: return {'status':'HOLD','errors':block}
         else:
             caps = [e['budget_hours'] for e in ledger.events if e.get('kind') == 'issue' and e['receipt']['permission'] == 'PASS'
                     and (e.get('family') == receipt['family'] or (e['receipt'].get('binding') or {}).get('experiment_id') == experiment_id)]
@@ -506,7 +545,9 @@ def run(state, experiment_id, manifest, receipt, ledger, execute=False, now=None
             if auth is not None and eg.reissue_scope_ok(auth, identity) and auth['expires_at'] > now:
                 usage = eg.reissue_usage(ledger, experiment_id, None, now, exclude=receipt['id'])
                 cap += max(0, auth['max_extra_hours'] - usage['hours'])
-            if sum(e['hours'] for e in spent) + hours > cap: return {'status':'HOLD','errors':['FORMAL_BUDGET_EXHAUSTED']}
+            if sum(e['hours'] for e in spent) + hours > cap:
+                block = eg.waived(exemption, ['FORMAL_BUDGET_EXHAUSTED'])
+                if block: return {'status':'HOLD','errors':block}
         if not execute:
             # Preview: every gate above has been re-checked under the lock and nothing is
             # consumed, so it cannot burn GPU hours, pilot runs or the single-use receipt.

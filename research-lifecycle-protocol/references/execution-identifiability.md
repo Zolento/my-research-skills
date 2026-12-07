@@ -271,25 +271,34 @@ counter is scoped to `(family, arm)`: an arm that keeps failing cannot exhaust i
 revision budget, renaming the experiment cannot reset the count (the family is unchanged), and
 genuinely new evidence reopens it (the family has moved).
 
-### Human override: operational only
+### Human override: an explicit authorization
 
-The same envelope carries a second kind, `"kind": "override"`, with `"clear": [...]`
-naming the gates it releases. The whitelist is deliberately tiny: `STALE_SCHEDULER` and
-`MISSING_EIG`. An override must grant no compute (`max_extra_runs = 0`,
-`max_extra_hours = 0`) and cannot name a scientific gate: PEIG, the result-free
-precondition, preregistration binding and the design digest are not reachable from it,
-by construction rather than by convention. Budget overruns use the `reissue` kind
-(`max_extra_hours`), never an override.
+The same envelope carries a second kind, `"kind": "override"`, with `"clear": [...]` naming
+the gate codes it releases. There is no privileged set of codes: a clear human authorization
+is the condition, so a static gate that keeps blocking a moving environment can be released by
+name, including a design or result gate. The envelope still carries `reviewer`, `reason`,
+`source` (the instruction, quoted) and `scope`, grants no compute
+(`max_extra_runs = 0`, `max_extra_hours = 0`), and is recorded on the receipt and in the
+state, so the decision travels with the dispatch. Any code the envelope does not name still
+blocks.
 
-`MISSING_EIG` is the one case where the waiver needs a subject. The scheduler reports
+`permanent: true` removes the time bound. A bounded override carries `expires_at` and has to
+be re-signed when it lapses; a permanent one omits `expires_at` and stays usable, which is the
+channel for a gate that is structural for this project rather than transient staleness. A
+receipts issued under an envelope is voided if the envelope is edited or removed afterwards
+(`EXEMPTION_CHANGED`).
+
+`MISSING_EIG` is the one code where the waiver also needs a subject. The scheduler reports
 `MISSING_EIG: <experiment>` for a completed experiment whose expected-information-gain row
 was never recorded; the row is bookkeeping, not evidence, and a route imported from before
 the rule may carry the gap forever. An override clearing `MISSING_EIG` must list the
 experiments it exempts in `targets`, so a legacy row for one experiment cannot release a
 different experiment's missing row. The exemption releases dispatch only: `scheduler_check`
-still reports the gap, the state is not edited, and the receipt records the envelope so
-`run` re-validates it (`EXEMPTION_CHANGED` after a rewrite or expiry). Matching is by gate
-code (`MISSING_EIG: X1` -> `MISSING_EIG`), so `STALE_SCHEDULER` keeps its old spelling.
+still reports the gap and the state is not edited. Matching is by gate code
+(`MISSING_EIG: X1` -> `MISSING_EIG`), so `STALE_SCHEDULER` keeps its old spelling.
+
+Receipt integrity is not a gate: `FORGED_RECEIPT`, `UNKNOWN_OR_USED_RECEIPT` and
+`EXPIRED_RECEIPT` are checked before the envelope is consulted and are not in `clear`.
 
 ### Quarantining an unverifiable historical record
 

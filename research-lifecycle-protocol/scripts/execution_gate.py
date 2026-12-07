@@ -326,15 +326,10 @@ def dispatch_arm(manifest):
     return arm.strip() if isinstance(arm, str) and arm.strip() else None
 
 
-REISSUE_FIELDS = ('reviewer', 'reason', 'source', 'scope', 'expires_at', 'max_extra_runs', 'max_extra_hours')
-REISSUE_OPTIONAL = ('kind', 'purpose', 'clear', 'targets')
+REISSUE_FIELDS = ('reviewer', 'reason', 'source', 'scope', 'max_extra_runs', 'max_extra_hours')
+REISSUE_OPTIONAL = ('kind', 'purpose', 'clear', 'targets', 'permanent', 'expires_at')
 REISSUE_PURPOSES = ('continuation', 'replica', 'retry', 'capacity')
 HUMAN_KINDS = ('reissue', 'override')
-# An override may only clear operational prerequisites: a stale scheduler binding, or an
-# expected-information-gain row the route never recorded. Scientific gates (PEIG,
-# result-free, preregistration, design digest) are not reachable from here by construction.
-OPERATIONAL_OVERRIDABLE = ('STALE_SCHEDULER', 'MISSING_EIG')
-
 
 def reissue_shape_errors(value):
     """Shape of the human authorization: a bounded repeat, or an operational override.
@@ -347,13 +342,20 @@ def reissue_shape_errors(value):
     unknown = set(value) - set(REISSUE_FIELDS) - set(REISSUE_OPTIONAL)
     if unknown: return ['human authorization has unknown fields: ' + ', '.join(sorted(unknown))]
     missing = [f for f in REISSUE_FIELDS if f not in value]
+    if not value.get('permanent') and value.get('expires_at') is None: missing.append('expires_at')
     if missing: return ['human authorization is missing: ' + ', '.join(missing)]
     errors = []
     kind = value.get('kind', 'reissue')
     if kind not in HUMAN_KINDS: errors.append('kind must be one of ' + ', '.join(HUMAN_KINDS))
     for field in ('reviewer', 'reason', 'source', 'scope'):
         if not eo.text(value.get(field)): errors.append(field + ' must be non-empty text')
-    if type(value.get('expires_at')) not in (int, float) or not math.isfinite(value['expires_at']) or value['expires_at'] <= 0:
+    if 'permanent' in value and not isinstance(value['permanent'], bool):
+        errors.append('permanent must be a boolean')
+    if value.get('permanent'):
+        if kind != 'override': errors.append('permanent is only allowed on an override')
+        if value.get('expires_at') is not None: errors.append('a permanent override must not carry expires_at')
+    if value.get('expires_at') is not None and (
+            type(value['expires_at']) not in (int, float) or not math.isfinite(value['expires_at']) or value['expires_at'] <= 0):
         errors.append('expires_at must be a positive epoch second')
     if type(value.get('max_extra_runs')) is not int or value['max_extra_runs'] < 0:
         errors.append('max_extra_runs must be a non-negative integer')
@@ -368,8 +370,10 @@ def reissue_shape_errors(value):
             errors.append('targets only applies to an override clearing MISSING_EIG')
     if kind == 'override':
         clear = value.get('clear')
-        if not isinstance(clear, list) or not clear: errors.append('an override must name the gates it clears')
-        elif set(clear) - set(OPERATIONAL_OVERRIDABLE): errors.append('an override cannot clear: ' + ', '.join(sorted(set(clear) - set(OPERATIONAL_OVERRIDABLE))))
+        if not isinstance(clear, list) or not clear or any(not eo.text(c) for c in clear):
+            errors.append('an override must name non-empty gate codes to clear')
+        elif len(set(clear)) != len(clear):
+            errors.append('an override names duplicate gate codes')
         if isinstance(clear, list) and 'MISSING_EIG' in clear and not targets: errors.append('an override clearing MISSING_EIG must name the experiments in targets')
         if value.get('max_extra_runs') or value.get('max_extra_hours'): errors.append('an override grants no extra compute')
     else:
@@ -385,23 +389,33 @@ def error_code(error):
     return str(error).split(':', 1)[0].strip()
 
 
-def override_covers(override, errors):
-    """Whether a live override clears every named error, honouring MISSING_EIG targets.
+def waived(override, errors):
+    """The errors a human override leaves standing, matched by gate code.
 
-    The scheduler reports `MISSING_EIG: <experiment>`. An override names the code and, for
-    this code, the experiments it exempts, so a legacy row for X1 cannot silently release a
-    different experiment's missing row.
+    A human authorization names the gate codes it releases; there is no privileged set of
+    codes, so the same envelope can clear an operational row and a design gate alike. Matching
+    is on the code prefix (`MISSING_EIG: X1` -> `MISSING_EIG`), and `MISSING_EIG` additionally
+    honours the exempted experiment ids. The override is recorded on the receipt and in the
+    state, so the decision travels with the dispatch.
     """
-    if not isinstance(override, dict): return False
+    if not isinstance(override, dict): return list(errors)
     clear = set(override.get('clear') or [])
+    if not clear: return list(errors)
     targets = set(override.get('targets') or [])
+    kept = []
     for error in errors:
         code = error_code(error)
-        if code not in clear: return False
+        if code not in clear:
+            kept.append(error); continue
         if code == 'MISSING_EIG':
             subject = str(error).split(':', 1)[1].strip() if ':' in str(error) else ''
-            if not targets or subject not in targets: return False
-    return True
+            if not targets or subject not in targets: kept.append(error)
+    return kept
+
+
+def override_covers(override, errors):
+    """Whether a live override clears every named error."""
+    return not waived(override, errors)
 
 
 def reissue_authorization(experiment):
@@ -412,10 +426,15 @@ def reissue_authorization(experiment):
 
 
 def human_override(experiment, now):
-    """A live override envelope that may clear the operational gates it names."""
+    """A live override envelope: an explicit human authorization for the codes it names.
+
+    `permanent: true` removes the time bound -- the authorization is still an explicit
+    human decision recorded in the state, but it does not have to be re-signed to stay
+    usable. Bounded envelopes keep their `expires_at`.
+    """
     value = experiment.get('reissue_authorization')
     if not isinstance(value, dict) or value.get('kind') != 'override' or reissue_shape_errors(value): return None
-    if value['expires_at'] <= now: return None
+    if not value.get('permanent') and value['expires_at'] <= now: return None
     return value
 
 

@@ -727,8 +727,14 @@ class ReissueChannelTests(unittest.TestCase):
         self.assertTrue(any('purpose must be one of' in e for e in eg.state_errors(self.s)))
         self.x['reissue_authorization'].pop('source')
         self.assertTrue(any('missing: source' in e for e in eg.state_errors(self.s)))
-        self.authorize(kind='override',clear=['POST_EXECUTION_PREREGISTRATION'],max_extra_runs=0,max_extra_hours=0)
-        self.assertTrue(any('cannot clear' in e for e in eg.state_errors(self.s)))
+        self.authorize(kind='override',clear=[],max_extra_runs=0,max_extra_hours=0)
+        self.assertTrue(any('gate codes' in e for e in eg.state_errors(self.s)))
+        self.authorize(kind='override',clear=['POST_EXECUTION_PREREGISTRATION'],permanent=True,max_extra_runs=0,max_extra_hours=0)
+        self.x['reissue_authorization'].pop('expires_at')
+        self.assertEqual(eg.state_errors(self.s),[])
+        self.authorize(kind='override',clear=['POST_EXECUTION_PREREGISTRATION'],permanent=True,max_extra_runs=0,max_extra_hours=0)
+        self.x['reissue_authorization']['expires_at']=10
+        self.assertTrue(any('must not carry expires_at' in e for e in eg.state_errors(self.s)))
 
     def test_arm_receipt_survives_another_arms_issue(self):
         a=resources(self.s,self.root,hours=1,arm='Psi'); first=self.issue(a,now=100)
@@ -780,11 +786,42 @@ class ReissueChannelTests(unittest.TestCase):
         self.assertEqual(out['status'],'PASS',out)
         self.assertEqual(out['receipt']['override']['clear'],['STALE_SCHEDULER'])
 
-    def test_override_cannot_clear_a_scientific_gate(self):
+    def test_override_must_name_the_code_it_clears(self):
         self.first();self.x['result']='arm finished'
         self.authorize(kind='override',clear=['STALE_SCHEDULER'],max_extra_runs=0,max_extra_hours=0)
         errors=self.issue(resources(self.s,self.root,hours=1,arm='Psi'),now=200)['errors']
         self.assertTrue(any('POST_EXECUTION_PREREGISTRATION' in e for e in errors),errors)
+
+    def test_override_codes_are_not_restricted(self):
+        value=self.authorize(kind='override',clear=['POST_EXECUTION_PREREGISTRATION'],max_extra_runs=0,max_extra_hours=0)
+        self.assertEqual(eg.reissue_shape_errors(value),[])
+
+    def test_permanent_override_needs_no_expiry(self):
+        value=dict(kind='override',reviewer='PI',reason='a static gate blocked the run',source='user 2026-12-08',scope='*',max_extra_runs=0,max_extra_hours=0,permanent=True,clear=['STALE_SCHEDULER'])
+        self.x['reissue_authorization']=value
+        self.assertEqual(eg.reissue_shape_errors(value),[])
+        self.assertIsNotNone(eg.human_override(self.x, 10**12))
+
+    def test_permanent_override_must_not_carry_expires_at(self):
+        value=dict(kind='override',reviewer='PI',reason='release',source='user',scope='*',max_extra_runs=0,max_extra_hours=0,permanent=True,clear=['STALE_SCHEDULER'],expires_at=10)
+        self.assertTrue(any('must not carry expires_at' in e for e in eg.reissue_shape_errors(value)))
+
+    def test_permanent_override_releases_a_named_design_gate(self):
+        self.s['contract'].pop('outcome_policy',None)
+        self.x['reissue_authorization']=dict(kind='override',reviewer='PI',reason='release the contract check',source='user 2026-12-08',scope='*',max_extra_runs=0,max_extra_hours=0,permanent=True,clear=['OUTCOME_POLICY_REQUIRED','STATE_INVALID'])
+        self.manifest=resources(self.s,self.root)
+        out=self.issue(self.manifest)
+        self.assertEqual(out['status'],'PASS',out)
+        self.assertEqual(out['receipt']['override']['permanent'],True)
+        self.assertEqual(self.launched(self.manifest,out['receipt'])['status'],'PASS')
+
+    def test_permanent_override_changed_after_issue_voids_the_receipt(self):
+        self.s['contract'].pop('outcome_policy',None)
+        self.x['reissue_authorization']=dict(kind='override',reviewer='PI',reason='release',source='user 2026-12-08',scope='*',max_extra_runs=0,max_extra_hours=0,permanent=True,clear=['OUTCOME_POLICY_REQUIRED','STATE_INVALID'])
+        self.manifest=resources(self.s,self.root)
+        out=self.issue(self.manifest);self.assertEqual(out['status'],'PASS',out)
+        self.x['reissue_authorization']['reason']='reworded after issue'
+        self.assertIn('EXEMPTION_CHANGED',self.launched(self.manifest,out['receipt'])['errors'][0])
 
 class InstallationTests(unittest.TestCase):
     def test_complete_copy_preserves_schemas_templates_and_cli(self):

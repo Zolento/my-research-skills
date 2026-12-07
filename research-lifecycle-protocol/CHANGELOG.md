@@ -53,6 +53,11 @@
 
 ### Added
 
+- **人类豁免可点名任意门禁码，并支持永久授权。** `reissue_authorization` 的 `override`
+  不再限于个别操作码：`clear` 点名要放行的门禁码，人明确授权即为条件；未点名的码照常阻塞。
+  新增 `permanent: true`：永久豁免不带 `expires_at`，适合“该门禁对本项目是结构性的”情形；
+  有期限的信封仍需到期后重签。信封、收据与账本记录同一决定，事后改写信封会以
+  `EXEMPTION_CHANGED` 作废已签发的收据。
 - **MISSING_EIG 的人类豁免。** `reissue_authorization` 的 `override` 现在可清
   `MISSING_EIG`：一条完成后缺少 EIG 行的旧实验不再让整条路由无法签发。豁免必须用
   `targets` 指名被豁免的实验，只放行**签发**；`scheduler_check` 仍报告缺口，state 不被改写，
