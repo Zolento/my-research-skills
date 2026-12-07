@@ -234,8 +234,9 @@ manufacture permission.
   `retry` (the attempt failed and produced no result), `replica` (an independent
   repeat) or `capacity` (extra compute for the same identity). The receipt copies it,
   so the ledger distinguishes the three cases without reading prose.
-- `max_extra_runs` and `max_extra_hours` are counted from the ledger, including
-  already-issued and not-yet-expired receipts. A third attempt after the envelope is
+- `max_extra_runs` and `max_extra_hours` are counted from the ledger, cumulatively per
+  experiment across every envelope it has used, including already-issued and
+  not-yet-expired receipts. A third attempt after the envelope is
   spent reports `REISSUE_QUOTA_EXHAUSTED`; an attempt after `expires_at` reports
   `REISSUE_EXPIRED`; an arm outside `scope` reports `REISSUE_SCOPE`.
 - Extra hours only raise the **compute** ceiling. The envelope never bypasses PEIG,
@@ -253,6 +254,22 @@ dispatch the ledger never consumed is refused (`replica names a dispatch that wa
 consumed`). For `replica`, both results are reported as a replication, never as "the
 better of two runs"; for `continuation`, the segments together are one result, and only
 the final segment's receipt backs it.
+
+### Budget and quota are not reset by unrelated writes
+
+Accounting is keyed by **experiment identity or equivalent design family**, never by the family
+alone. The family key contains the evidence snapshot, so recording one result changes it; a
+strict family filter would then forget every hour already spent and silently reopen the
+protocol budget. The union is monotone: new evidence can only add to what is charged, and a
+renamed card still inherits the family's past consumption.
+
+The human `reissue` envelope is cumulative for the same reason. Its quota and extra hours count
+every repeat this experiment ever consumed, across envelopes. Replacing the authorization with
+identical limits produces a new digest but not a new quota; raising `max_extra_runs` or
+`max_extra_hours` is the explicit human act that grants more. Likewise the finite REDESIGN
+counter is scoped to `(family, arm)`: an arm that keeps failing cannot exhaust its siblings'
+revision budget, renaming the experiment cannot reset the count (the family is unchanged), and
+genuinely new evidence reopens it (the family has moved).
 
 ### Human override: operational only
 

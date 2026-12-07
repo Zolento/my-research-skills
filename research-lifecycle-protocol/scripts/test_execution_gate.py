@@ -201,7 +201,7 @@ class ExecutionTests(unittest.TestCase):
             self.assertEqual(self.dispatch(first,execute=True)['status'],'PASS')
         self.assertEqual(self.dispatch(second,execute=True)['errors'],['EXECUTION_ALREADY_DISPATCHED'])
     def test_pilot_budget_cannot_reset_by_seed_id(self):
-        self.x['execution_protocol']['mode']='pilot';self.manifest=resources(self.s,self.root)
+        self.x['execution_protocol']['mode']='pilot';self.manifest=resources(self.s,self.root,arm='Psi')
         r=self.issue();self.assertEqual(r['status'],'PILOT_ONLY',r)
         with patch.object(ex.subprocess,'run',return_value=subprocess.CompletedProcess([],0)):
             self.assertEqual(self.dispatch(r['receipt'],execute=True)['status'],'PASS')
@@ -212,6 +212,15 @@ class ExecutionTests(unittest.TestCase):
             self.x['id']='X'+str(20+i);self.x['execution_protocol']['conditions']['redesign']='Reworded scope '+str(i);self.assertEqual(self.issue()['status'],'HOLD')
         self.x['execution_protocol']['risk_controls'][0]['comparison_ids']=['CMP-capacity'];reviewed(self.s);self.manifest=resources(self.s,self.root)
         out=self.issue();self.assertEqual(out['status'],'HOLD');self.assertIn('PREFLIGHT_REVISION_LIMIT',out['errors'][0])
+    def test_preflight_revision_limit_is_per_dispatch_identity(self):
+        # Arms of one protocol share the family; a flaky arm must not exhaust its siblings.
+        self.x['execution_protocol']['risk_controls'][0]['comparison_ids']=[]
+        for _ in range(3):
+            self.manifest=resources(self.s,self.root,arm='A');self.assertEqual(self.issue()['status'],'HOLD')
+        self.manifest=resources(self.s,self.root,arm='A')
+        self.assertIn('PREFLIGHT_REVISION_LIMIT',self.issue()['errors'][0])
+        self.manifest=resources(self.s,self.root,arm='B')
+        self.assertNotIn('PREFLIGHT_REVISION_LIMIT',' '.join(self.issue()['errors']))
     def test_new_evidence_reopens_preflight(self):
         self.x['execution_protocol']['risk_controls'][0]['comparison_ids']=[]
         for _ in range(3): self.issue()
@@ -219,6 +228,18 @@ class ExecutionTests(unittest.TestCase):
         self.s['evidence'][-1]['diagnostic_observation']=dict(kind='metric',location='dose.json',content='New independent gradient dose 0.2',digest=eo.digest('New independent gradient dose 0.2'))
         self.x['execution_protocol']['risk_controls'][0]['comparison_ids']=['CMP-capacity'];reviewed(self.s);self.manifest=resources(self.s,self.root)
         self.assertEqual(self.issue()['status'],'PASS')
+    def test_new_evidence_cannot_reset_spent_budget(self):
+        # family_key contains the evidence snapshot; a budget filtered only by family would
+        # forget every hour already spent the moment a result is recorded.
+        self.x['execution_protocol']['mode']='pilot';self.manifest=resources(self.s,self.root,arm='Psi')
+        r=self.issue();self.assertEqual(r['status'],'PILOT_ONLY',r)
+        with patch.object(ex.subprocess,'run',return_value=subprocess.CompletedProcess([],0)):
+            self.assertEqual(self.dispatch(r['receipt'],execute=True)['status'],'PASS')
+        self.s['evidence'].append(dict(id='E99',kind='observation',supports=[],contradicts=[],strength='weak',scope=self.s['claims'][0]['scope'],epistemic_status='Observed',source_ref='New measured dose log',verification_tier='T2',depends_on=[],validity=dict(status='valid',reason='Actual independent measurement',since_state_version=0)))
+        self.s['evidence'][-1]['diagnostic_observation']=dict(kind='metric',location='dose.json',content='New independent gradient dose 0.2',digest=eo.digest('New independent gradient dose 0.2'))
+        reviewed(self.s);self.manifest=resources(self.s,self.root,arm='matched')
+        out=self.issue()
+        self.assertTrue(any('PILOT_BUDGET_EXHAUSTED' in e for e in out['errors']),out)
     def test_human_exception_is_only_bounded_pilot(self):
         p=self.x['execution_protocol'];p['human_exception']=dict(reviewer='Human',reason='Finite exploratory check',scope=self.x['data_split'],expires_at=200,max_hours=0.1)
         reviewed(self.s);self.assertEqual(self.issue()['status'],'HOLD')
@@ -671,6 +692,20 @@ class ReissueChannelTests(unittest.TestCase):
         self.assertEqual(self.launched(manifest,second['receipt'],now=201)['status'],'PASS')
         errors=self.issue(resources(self.s,self.root,hours=1,arm='Psi'),now=300)['errors']
         self.assertTrue(any('REISSUE_QUOTA_EXHAUSTED' in e for e in errors),errors)
+    def test_replacing_the_envelope_cannot_refresh_the_quota(self):
+        self.authorize(max_extra_runs=1)
+        _,first=self.first()
+        manifest=resources(self.s,self.root,hours=1,arm='Psi')
+        second=self.issue(manifest,now=200)
+        self.assertEqual(second['status'],'PASS',second)
+        self.assertEqual(self.launched(manifest,second['receipt'],now=201)['status'],'PASS')
+        # A re-signed envelope with identical limits is a new digest but not a new quota.
+        self.authorize(max_extra_runs=1,reason='re-signed with identical limits')
+        errors=self.issue(resources(self.s,self.root,hours=1,arm='Psi'),now=300)['errors']
+        self.assertTrue(any('REISSUE_QUOTA_EXHAUSTED' in e for e in errors),errors)
+        # Raising the ceiling explicitly is a human decision, not a reset.
+        self.authorize(max_extra_runs=2,reason='PI raises the ceiling to two')
+        self.assertEqual(self.issue(resources(self.s,self.root,hours=1,arm='Psi'),now=300)['status'],'PASS')
 
     def test_envelope_hours_bound_the_extra_compute(self):
         self.first(hours=2)

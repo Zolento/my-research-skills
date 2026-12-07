@@ -392,12 +392,20 @@ def reissue_scope_ok(auth, arm):
 
 
 def reissue_usage(ledger, experiment_id, digest, now, exclude=None):
-    """Consumed repeats and pending (issued, unexpired) receipts under one authorization."""
+    """Consumed repeats and pending (issued, unexpired) receipts for one experiment.
+
+    `digest=None` means *every* envelope this experiment ever used. The quota is cumulative
+    on purpose: replacing `reissue_authorization` is a new human decision about the ceiling,
+    not a reset of the compute already granted -- otherwise re-signing the same numbers would
+    silently mint a fresh quota.
+    """
     consumed = [e for e in ledger.events if e.get('kind') == 'consume'
-                and e.get('experiment_id') == experiment_id and e.get('reissue_digest') == digest]
+                and e.get('experiment_id') == experiment_id and e.get('reissue_digest') is not None
+                and (digest is None or e.get('reissue_digest') == digest)]
     used = {e['receipt_id'] for e in consumed}
     issued = [e for e in ledger.events if e.get('kind') == 'issue' and isinstance(e.get('receipt'), dict)
-              and (e['receipt'].get('reissue') or {}).get('authorization_digest') == digest
+              and isinstance(e['receipt'].get('reissue'), dict)
+              and (digest is None or e['receipt']['reissue'].get('authorization_digest') == digest)
               and e['receipt'].get('id') not in used and e['receipt'].get('id') != exclude
               and e['receipt'].get('expires_at', 0) > now]
     return {'runs': len(consumed), 'hours': sum(e.get('hours', 0) for e in consumed),
@@ -410,7 +418,7 @@ def reissue_problems(auth, experiment_id, arm, requested_hours, ledger, now, exc
     problems = []
     if auth['expires_at'] <= now: problems.append('REISSUE_EXPIRED: authorization expired')
     if not reissue_scope_ok(auth, arm): problems.append('REISSUE_SCOPE: authorization does not cover this arm')
-    usage = reissue_usage(ledger, experiment_id, eo.digest(auth), now, exclude=exclude)
+    usage = reissue_usage(ledger, experiment_id, None, now, exclude=exclude)
     if usage['runs'] + usage['pending'] >= auth['max_extra_runs']:
         problems.append('REISSUE_QUOTA_EXHAUSTED: no extra run remains')
     if usage['hours'] + usage['pending_hours'] + requested_hours > auth['max_extra_hours']:

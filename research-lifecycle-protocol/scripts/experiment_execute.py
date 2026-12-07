@@ -84,18 +84,27 @@ def config_binding(protocol):
     return {k: protocol[k] for k in ('arms', 'intervention', 'evaluation')}
 
 
-def effective_spend(ledger, family, permission):
+def effective_spend(ledger, family, permission, experiment_id=None):
     """(A4/B1) 实际生效的消费 = consume 事件减去被退还的 launch_failed 事件。
+
+    归属按「实验身份 ∪ 等价设计族」判定，而不是只按 family。family_key 含证据快照，
+    每记一条结果它都会变；若只按 family 过滤，记录一次结果就会把已消耗的时长从预算里
+    抹掉——协议预算被静默重置，既往限额也随之失效。取并集是单调的：无关证据只会增加、
+    不会减少已计入的消耗，换一张同名实验卡也逃不掉同一设计族的既往消耗。
 
     损坏的账本行（非对象）会被跳过而不是抛异常：一个坏行不能让预算核算整条崩掉。
     """
+    def in_scope(event):
+        return ((experiment_id is not None and event.get('experiment_id') == experiment_id)
+                or (family is not None and event.get('family') == family))
+
     events = [e for e in (getattr(ledger, 'events', None) or []) if isinstance(e, dict)]
     consumed = [e for e in events if e.get('kind') == 'consume'
                 and e.get('dry_run') is not True
-                and e.get('family') == family and e.get('permission') == permission]
+                and in_scope(e) and e.get('permission') == permission]
     seals = {e.get('seal'): e.get('receipt_id') for e in consumed}
     refunded = [e for e in events if e.get('kind') == 'launch_failed'
-                and e.get('family') == family and e.get('permission') == permission
+                and in_scope(e) and e.get('permission') == permission
                 and e.get('consume_seal') in seals
                 and seals.get(e.get('consume_seal')) == e.get('receipt_id')]
     refund_ids = {e.get('receipt_id') for e in refunded}
@@ -315,7 +324,16 @@ def issue(state, experiment_id, manifest, ledger, now=None, scheduler=None, *, s
     family = eg.family_key(state, x)
     with ledger.locked():
         gate_kind = 'formal' if (x.get('execution_protocol') or {}).get('mode') == 'formal' else 'diagnostic'
-        holds = sum(e.get('kind') == 'preflight' and e.get('family') == family and e.get('gate_kind') == gate_kind and e['result']['status'] == 'HOLD' for e in ledger.events)
+        identity = eg.dispatch_arm(manifest)
+        # Finite REDESIGN counts one *dispatch identity* under one evidence base: a flaky
+        # arm cannot exhaust the revision budget of its siblings, renaming the card cannot
+        # reset it (family still matches), and genuinely new evidence reopens it.
+        holds = sum(e.get('kind') == 'preflight' and e.get('gate_kind') == gate_kind
+                    and e['result']['status'] == 'HOLD' and e.get('family') == family
+                    and (e.get('arm') == identity if 'arm' in e
+                         else (e.get('experiment_id') == experiment_id if 'experiment_id' in e
+                               else e.get('family') == family))
+                    for e in ledger.events)
         gate = eg.peig(state, experiment_id)
         if holds >= ledger.policy['max_preflight_revisions']:
             gate = {'status': 'HOLD', 'errors': ['PREFLIGHT_REVISION_LIMIT: finite REDESIGN; no automatic card/document loop'], 'decision': 'REDESIGN'}
@@ -332,13 +350,12 @@ def issue(state, experiment_id, manifest, ledger, now=None, scheduler=None, *, s
         if diagnostics: gate = {'status':'HOLD','errors':gate.get('errors', []) + diagnostics}
         if gate['status'] != 'HOLD':
             budget = gate['budget_hours']; requested = manifest.get('requested_hours', 0)
-            identity = eg.dispatch_arm(manifest)
             auth = eg.reissue_authorization(x)
             authorized = auth is not None and eg.reissue_scope_ok(auth, identity) and auth['expires_at'] > now
             ceiling = budget + (auth['max_extra_hours'] if authorized else 0)
             if type(requested) not in (float,int) or not 0 < requested <= ceiling: gate = {'status':'HOLD','errors':['REQUESTED_BUDGET_EXCEEDS_PROTOCOL']}
-            spent = (effective_spend(ledger, family, 'PILOT_ONLY')
-                     + effective_spend(ledger, family, 'PASS'))
+            spent = (effective_spend(ledger, family, 'PILOT_ONLY', experiment_id)
+                     + effective_spend(ledger, family, 'PASS', experiment_id))
             mine = [e for e in spent if e['experiment_id'] == experiment_id]
             reissue, extra_hours = None, 0
             if gate['status'] != 'HOLD':
@@ -355,13 +372,13 @@ def issue(state, experiment_id, manifest, ledger, now=None, scheduler=None, *, s
                         elif auth is None:
                             gate = {'status':'HOLD','errors':['EXECUTION_ALREADY_DISPATCHED: this arm already holds a consumed receipt']}
                         else:
-                            usage = eg.reissue_usage(ledger, experiment_id, eo.digest(auth), now)
+                            usage = eg.reissue_usage(ledger, experiment_id, None, now)
                             reissue = {'authorization_digest':eo.digest(auth), 'prior_receipt_id':mine[-1]['receipt_id'],
                                        'ordinal':usage['runs'] + 1, 'scope':auth['scope'], 'reviewer':auth['reviewer'],
                                        'purpose':auth['purpose']}
                             extra_hours = max(0, auth['max_extra_hours'] - usage['hours'])
                     elif authorized and requested <= auth['max_extra_hours']:
-                        usage = eg.reissue_usage(ledger, experiment_id, eo.digest(auth), now)
+                        usage = eg.reissue_usage(ledger, experiment_id, None, now)
                         extra_hours = max(0, auth['max_extra_hours'] - usage['hours'])
                     if gate['status'] == 'PILOT_ONLY':
                         limits = x['execution_protocol']['pilot']
@@ -369,7 +386,10 @@ def issue(state, experiment_id, manifest, ledger, now=None, scheduler=None, *, s
                         if len(pilots) >= min(limits['max_runs'], ledger.policy['max_pilot_runs']) or sum(e['hours'] for e in pilots) + requested > min(limits['max_hours'],ledger.policy['max_pilot_hours']): gate = {'status':'HOLD','errors':['PILOT_BUDGET_EXHAUSTED']}
                     elif gate['status'] == 'PASS':
                         formal = [e for e in spent if e['permission'] == 'PASS']
-                        prior_limits = [e['budget_hours'] for e in ledger.events if e.get('kind') == 'issue' and e.get('family') == family and e['receipt']['permission'] == 'PASS']
+                        prior_limits = [e['budget_hours'] for e in ledger.events
+                                        if e.get('kind') == 'issue' and e['receipt']['permission'] == 'PASS'
+                                        and ((e.get('family') == family)
+                                             or (e.get('receipt', {}).get('binding', {}).get('experiment_id') == experiment_id))]
                         cap = min([budget] + prior_limits) + extra_hours
                         if sum(e['hours'] for e in formal) + requested > cap: gate = {'status':'HOLD','errors':['FORMAL_BUDGET_EXHAUSTED']}
         binding = None
@@ -378,7 +398,7 @@ def issue(state, experiment_id, manifest, ledger, now=None, scheduler=None, *, s
                 binding = manifest_binding(state, x, manifest, state_path=state_path)
                 if x['execution_protocol']['scientific_review']['execution_digest'] != execution_review_digest(state,x,manifest): raise ValueError('EXECUTION_REVIEW_MISMATCH: review the actual argv and file contents')
             except (OSError, ValueError, TypeError) as exc: gate = {'status':'HOLD','errors':[str(exc)]}
-        ledger.append({'kind':'preflight','family':family,'mode':(x.get('execution_protocol') or {}).get('mode'),'gate_kind':gate_kind,'result':gate})
+        ledger.append({'kind':'preflight','experiment_id':experiment_id,'arm':identity,'family':family,'mode':(x.get('execution_protocol') or {}).get('mode'),'gate_kind':gate_kind,'result':gate})
         if gate['status'] == 'HOLD': return gate
         exception = x['execution_protocol'].get('human_exception')
         if exception and (exception['expires_at'] <= now or manifest['requested_hours'] > exception['max_hours'] or exception['scope'] not in (x['data_split'], x['execution_protocol']['pilot']['goal'])):
@@ -445,7 +465,7 @@ def run(state, experiment_id, manifest, receipt, ledger, execute=False, now=None
         gate = eg.peig(state, experiment_id)
         if not sc.check_state(state).ok or x['status'] not in ('planned','running') or not eg.result_free(x) or gate['status'] != receipt['permission']: return {'status':'HOLD','errors':['GATE_CHANGED']}
         # Recheck reservations under the same lock: issued receipts do not reserve yet.
-        spent = effective_spend(ledger, receipt['family'], receipt['permission'])
+        spent = effective_spend(ledger, receipt['family'], receipt['permission'], experiment_id)
         p = x['execution_protocol']; hours = receipt['requested_hours']
         identity = eg.dispatch_arm(manifest)
         mine = [e for e in spent if e['experiment_id'] == experiment_id]
@@ -472,11 +492,12 @@ def run(state, experiment_id, manifest, receipt, ledger, execute=False, now=None
         elif receipt['permission'] == 'PILOT_ONLY':
             if len(spent) >= min(p['pilot']['max_runs'],ledger.policy['max_pilot_runs']) or sum(e['hours'] for e in spent) + hours > min(p['pilot']['max_hours'],ledger.policy['max_pilot_hours']): return {'status':'HOLD','errors':['PILOT_BUDGET_EXHAUSTED']}
         else:
-            caps = [e['budget_hours'] for e in ledger.events if e.get('kind') == 'issue' and e.get('family') == receipt['family'] and e['receipt']['permission'] == 'PASS']
+            caps = [e['budget_hours'] for e in ledger.events if e.get('kind') == 'issue' and e['receipt']['permission'] == 'PASS'
+                    and (e.get('family') == receipt['family'] or (e['receipt'].get('binding') or {}).get('experiment_id') == experiment_id)]
             cap = min(caps)
             auth = eg.reissue_authorization(x)
             if auth is not None and eg.reissue_scope_ok(auth, identity) and auth['expires_at'] > now:
-                usage = eg.reissue_usage(ledger, experiment_id, eo.digest(auth), now, exclude=receipt['id'])
+                usage = eg.reissue_usage(ledger, experiment_id, None, now, exclude=receipt['id'])
                 cap += max(0, auth['max_extra_hours'] - usage['hours'])
             if sum(e['hours'] for e in spent) + hours > cap: return {'status':'HOLD','errors':['FORMAL_BUDGET_EXHAUSTED']}
         if not execute:
