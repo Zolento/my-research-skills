@@ -51,8 +51,19 @@
   `execution_records`；缺失时 EX1 报
   `a replica record must retain the record it replicates`，避免「两跑取优」。
 
+### Added
+
+- **MISSING_EIG 的人类豁免。** `reissue_authorization` 的 `override` 现在可清
+  `MISSING_EIG`：一条完成后缺少 EIG 行的旧实验不再让整条路由无法签发。豁免必须用
+  `targets` 指名被豁免的实验，只放行**签发**；`scheduler_check` 仍报告缺口，state 不被改写，
+  收据记录同一条信封，`run` 在信封被改写或过期后以 `EXEMPTION_CHANGED` 拒绝。
+  匹配从整串错误文本改为按错误码（`MISSING_EIG: X1` → `MISSING_EIG`），
+  `STALE_SCHEDULER` 的旧写法不变。
+
 ### Fixed
 
+- **收据快照化。** `override` 与 `human_exception` 原先以引用写入收据，之后改写 state
+  里的信封会连带改写已封印的收据并触发 `FORGED_RECEIPT`；现在写入前深拷贝。
 - **预算与签发额度不再被新证据清零。** 消费归集从「只按 family」改为「实验身份 ∪ 等价设计族」：
   `family_key` 含证据快照，记一条结果就会变；旧实现因此把已消耗时长从预算里抹掉，
   协议预算与既往限额被静默重置。并集是单调的，证据更新只会保留、不会减少已计入的消耗。

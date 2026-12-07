@@ -327,12 +327,13 @@ def dispatch_arm(manifest):
 
 
 REISSUE_FIELDS = ('reviewer', 'reason', 'source', 'scope', 'expires_at', 'max_extra_runs', 'max_extra_hours')
-REISSUE_OPTIONAL = ('kind', 'purpose', 'clear')
+REISSUE_OPTIONAL = ('kind', 'purpose', 'clear', 'targets')
 REISSUE_PURPOSES = ('continuation', 'replica', 'retry', 'capacity')
 HUMAN_KINDS = ('reissue', 'override')
-# An override may only clear operational staleness. Scientific gates (PEIG, result-free,
-# preregistration, design digest) are not reachable from here by construction.
-OPERATIONAL_OVERRIDABLE = ('STALE_SCHEDULER',)
+# An override may only clear operational prerequisites: a stale scheduler binding, or an
+# expected-information-gain row the route never recorded. Scientific gates (PEIG,
+# result-free, preregistration, design digest) are not reachable from here by construction.
+OPERATIONAL_OVERRIDABLE = ('STALE_SCHEDULER', 'MISSING_EIG')
 
 
 def reissue_shape_errors(value):
@@ -358,10 +359,18 @@ def reissue_shape_errors(value):
         errors.append('max_extra_runs must be a non-negative integer')
     if type(value.get('max_extra_hours')) not in (int, float) or not math.isfinite(value['max_extra_hours']) or value['max_extra_hours'] < 0:
         errors.append('max_extra_hours must be a non-negative number')
+    targets = value.get('targets')
+    if targets is not None:
+        if (not isinstance(targets, list) or not targets
+                or any(not eo.text(t) for t in targets) or len(set(targets)) != len(targets)):
+            errors.append('targets must be a non-empty list of distinct experiment ids')
+        elif kind != 'override' or 'MISSING_EIG' not in (value.get('clear') if isinstance(value.get('clear'), list) else []):
+            errors.append('targets only applies to an override clearing MISSING_EIG')
     if kind == 'override':
         clear = value.get('clear')
         if not isinstance(clear, list) or not clear: errors.append('an override must name the gates it clears')
         elif set(clear) - set(OPERATIONAL_OVERRIDABLE): errors.append('an override cannot clear: ' + ', '.join(sorted(set(clear) - set(OPERATIONAL_OVERRIDABLE))))
+        if isinstance(clear, list) and 'MISSING_EIG' in clear and not targets: errors.append('an override clearing MISSING_EIG must name the experiments in targets')
         if value.get('max_extra_runs') or value.get('max_extra_hours'): errors.append('an override grants no extra compute')
     else:
         if value.get('purpose') not in REISSUE_PURPOSES:
@@ -369,6 +378,30 @@ def reissue_shape_errors(value):
         if value.get('clear'): errors.append('only an override names gates')
         if not value.get('max_extra_hours'): errors.append('a reissue needs a positive max_extra_hours')
     return errors
+
+
+def error_code(error):
+    """The gate code of a scheduler error (`MISSING_EIG: X1` -> `MISSING_EIG`)."""
+    return str(error).split(':', 1)[0].strip()
+
+
+def override_covers(override, errors):
+    """Whether a live override clears every named error, honouring MISSING_EIG targets.
+
+    The scheduler reports `MISSING_EIG: <experiment>`. An override names the code and, for
+    this code, the experiments it exempts, so a legacy row for X1 cannot silently release a
+    different experiment's missing row.
+    """
+    if not isinstance(override, dict): return False
+    clear = set(override.get('clear') or [])
+    targets = set(override.get('targets') or [])
+    for error in errors:
+        code = error_code(error)
+        if code not in clear: return False
+        if code == 'MISSING_EIG':
+            subject = str(error).split(':', 1)[1].strip() if ':' in str(error) else ''
+            if not targets or subject not in targets: return False
+    return True
 
 
 def reissue_authorization(experiment):

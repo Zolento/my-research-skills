@@ -913,6 +913,58 @@ class EndToEndTests(unittest.TestCase):
         d=diagnostic(s);result=eg.diagnostic_check(s,d,[],eg.DEFAULT_POLICY);self.assertEqual(result['status'],'PIVOT_RECOMMENDED',result)
 
 
+    def exempt(self, out, scheduler, *, targets=('X1',), expires_at=10_000, clear=('MISSING_EIG',)):
+        """A planned X2 plus a human exemption for X1's unrecorded EIG row."""
+        x2=copy.deepcopy(fixture()['state']['experiments'][-1]);x2['id']='X2';x2['preregistration']['id']='PRE-X2'
+        x2['reissue_authorization']=dict(kind='override',reviewer='PI',reason='a completed row predates the EIG rule',source='session 2026-12-08',scope='*',expires_at=expires_at,max_extra_runs=0,max_extra_hours=0,clear=list(clear),targets=list(targets))
+        out['experiments'].append(x2)
+        empty=dict(scheduler,eig_calibration=dict(records=[]))
+        tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup)
+        return x2,empty,resources(out,tmp.name,arm='Psi')
+
+    def test_missing_eig_blocks_dispatch_without_a_human_exemption(self):
+        out,ledger,scheduler=self.simulate('positive')
+        x2,empty,m=self.exempt(out,scheduler);x2.pop('reissue_authorization')
+        self.assertTrue(sc.check_state(out).ok)
+        r=ex.issue(out,'X2',m,ledger,scheduler=empty,now=100)
+        self.assertEqual(r['status'],'HOLD');self.assertIn('MISSING_EIG: X1',r['errors'][0])
+
+    def test_human_exemption_releases_a_named_missing_eig_row(self):
+        out,ledger,scheduler=self.simulate('positive')
+        _,empty,m=self.exempt(out,scheduler)
+        r=ex.issue(out,'X2',m,ledger,scheduler=empty,now=100)
+        self.assertEqual(r['status'],'PASS',r)
+        self.assertEqual(r['receipt']['override']['targets'],['X1'])
+        self.assertEqual(ex.run(out,'X2',m,r['receipt'],ledger,scheduler=empty,execute=False,now=101)['status'],'PASS')
+
+    def test_exemption_cannot_release_an_unnamed_missing_eig_row(self):
+        out,ledger,scheduler=self.simulate('positive')
+        _,empty,m=self.exempt(out,scheduler,targets=('X9',))
+        r=ex.issue(out,'X2',m,ledger,scheduler=empty,now=100)
+        self.assertEqual(r['status'],'HOLD');self.assertIn('MISSING_EIG: X1',r['errors'][0])
+
+    def test_exemption_expires(self):
+        out,ledger,scheduler=self.simulate('positive')
+        _,empty,m=self.exempt(out,scheduler,expires_at=50)
+        self.assertEqual(ex.issue(out,'X2',m,ledger,scheduler=empty,now=100)['status'],'HOLD')
+
+    def test_exemption_changed_after_issue_voids_the_receipt(self):
+        out,ledger,scheduler=self.simulate('positive')
+        x2,empty,m=self.exempt(out,scheduler)
+        r=ex.issue(out,'X2',m,ledger,scheduler=empty,now=100)
+        self.assertEqual(r['status'],'PASS',r)
+        x2['reissue_authorization']['reason']='reworded after issue'
+        changed=ex.run(out,'X2',m,r['receipt'],ledger,scheduler=empty,execute=False,now=101)
+        self.assertIn('EXEMPTION_CHANGED',changed['errors'][0])
+
+    def test_missing_eig_exemption_requires_targets(self):
+        bad=dict(kind='override',reviewer='PI',reason='legacy row',source='session 2026-12-08',scope='*',expires_at=10,max_extra_runs=0,max_extra_hours=0,clear=['MISSING_EIG'])
+        self.assertTrue(any('targets' in e for e in eg.reissue_shape_errors(bad)))
+        bad['targets']=['X1'];self.assertEqual(eg.reissue_shape_errors(bad),[])
+        bad['clear']=['STALE_SCHEDULER']
+        self.assertTrue(any('targets' in e for e in eg.reissue_shape_errors(bad)))
+
+
 if __name__ == '__main__': unittest.main()
 
 

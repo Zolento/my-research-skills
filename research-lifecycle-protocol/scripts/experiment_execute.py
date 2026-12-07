@@ -7,6 +7,7 @@ No shell is used. Remote/detaching jobs require an external scheduler adapter.
 from __future__ import annotations
 
 import argparse
+import copy
 from contextlib import contextmanager
 import fcntl
 import hashlib
@@ -339,10 +340,10 @@ def issue(state, experiment_id, manifest, ledger, now=None, scheduler=None, *, s
             gate = {'status': 'HOLD', 'errors': ['PREFLIGHT_REVISION_LIMIT: finite REDESIGN; no automatic card/document loop'], 'decision': 'REDESIGN'}
         if not sc.check_state(state).ok: gate = {'status':'HOLD','errors':gate.get('errors', []) + ['STATE_INVALID']}
         scheduling = eg.scheduler_check(state,scheduler or {})
+        override = eg.human_override(x, now)
         used_override = None
         if scheduling['status'] != 'PASS':
-            override = eg.human_override(x, now)
-            if override and set(override['clear']) >= set(scheduling['errors']): used_override = override
+            if eg.override_covers(override, scheduling['errors']): used_override = override
             else: gate = {'status':'HOLD','errors':gate.get('errors',[]) + ['SCHEDULER_GATE: ' + '; '.join(scheduling['errors'])]}
         dispatch = dispatch_errors(x, manifest)
         if dispatch: gate = {'status':'HOLD','errors':list(gate.get('errors', [])) + dispatch}
@@ -408,7 +409,7 @@ def issue(state, experiment_id, manifest, ledger, now=None, scheduler=None, *, s
                    'permission':gate['status'],'family':family, 'requested_hours':manifest['requested_hours'],
                    'arm':eg.dispatch_arm(manifest), 'precedence':dispatch_precedence(x, ledger),
                    'reissue':reissue,
-                   'peig':gate, 'human_exception':exception, 'override':used_override,
+                   'peig':gate, 'human_exception':copy.deepcopy(exception), 'override':copy.deepcopy(used_override),
                    'scheduler_digest':eo.digest(scheduler),
                    'scheduler_projection_digest':eo.digest(eg.scheduler_projection(scheduler))}
         receipt['seal'] = ledger.seal(receipt)
@@ -429,20 +430,26 @@ def run(state, experiment_id, manifest, receipt, ledger, execute=False, now=None
                        and e.get('dry_run') is not True for e in ledger.events)
         if not registered or consumed: return {'status':'HOLD','errors':['UNKNOWN_OR_USED_RECEIPT']}
         if now < receipt['issued_at'] or now >= receipt['expires_at']: return {'status':'HOLD','errors':['EXPIRED_RECEIPT']}
+        x = eo.index(state,'experiments')[experiment_id]
+        exemption = receipt.get('override')
+        if exemption is not None and eg.human_override(x, now) != exemption:
+            return {'status':'HOLD','errors':['EXEMPTION_CHANGED: the human exemption was replaced or expired after issue']}
         if 'scheduler_projection_digest' in receipt:
             aligned = dict(scheduler or {}); aligned['state_version'] = state['state_version']
             current = eo.digest(eg.scheduler_projection(scheduler))
-            if current != receipt['scheduler_projection_digest'] or eg.scheduler_check(state, aligned)['status'] != 'PASS':
+            scheduling = eg.scheduler_check(state, aligned)
+            if current != receipt['scheduler_projection_digest'] or (scheduling['status'] != 'PASS' and not eg.override_covers(exemption, scheduling['errors'])):
                 return {'status':'HOLD','errors':['SCHEDULER_RECEIPT_MISMATCH']}
-        elif eo.digest(scheduler) != receipt['scheduler_digest'] or eg.scheduler_check(state,scheduler or {})['status'] != 'PASS':
-            return {'status':'HOLD','errors':['SCHEDULER_RECEIPT_MISMATCH']}
+        else:
+            scheduling = eg.scheduler_check(state, scheduler or {})
+            if eo.digest(scheduler) != receipt['scheduler_digest'] or (scheduling['status'] != 'PASS' and not eg.override_covers(exemption, scheduling['errors'])):
+                return {'status':'HOLD','errors':['SCHEDULER_RECEIPT_MISMATCH']}
         failed = sum(e.get('kind') == 'preflight' and e.get('family') == receipt['family'] and e.get('gate_kind') == ('formal' if receipt['permission'] == 'PASS' else 'diagnostic') and e['result']['status'] == 'HOLD' for e in ledger.events)
         if failed >= ledger.policy['max_preflight_revisions']: return {'status':'HOLD','errors':['PREFLIGHT_REVISION_LIMIT']}
         issue_event = next(e for e in ledger.events if e.get('kind') == 'issue' and e['receipt'] == receipt)
         if issue_event.get('diagnosis_seal'):
             diagnosis_event = next(e for e in ledger.events if e['seal'] == issue_event['diagnosis_seal'])
             if any(e.get('kind') == 'diagnosis' and e.get('key') == diagnosis_event['key'] and e['result']['status'] == 'STOP_DIAGNOSIS' for e in ledger.events): return {'status':'HOLD','errors':['STOP_DIAGNOSIS']}
-        x = eo.index(state,'experiments')[experiment_id]
         try: binding = manifest_binding(state, x, manifest, state_path=state_path)
         except (OSError, ValueError, TypeError) as exc: return {'status':'HOLD','errors':[str(exc)]}
         # A short-lived receipt issued before the design binding existed is still usable: its
