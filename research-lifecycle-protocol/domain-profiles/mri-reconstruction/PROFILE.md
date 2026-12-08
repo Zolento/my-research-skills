@@ -97,7 +97,7 @@ y_Ω = A_Ω x + ε
     "structural": [{"name": "vessel_mip_connectivity", "threshold": 0.05,
                     "frozen_before_results": true, "frozen_at_state_version": 12}]
   },
-  "resources": {"gpu_hours_budget": 12}
+  "resources": {"gpu_hours_budget": 48}
 }
 ```
 

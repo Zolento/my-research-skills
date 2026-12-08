@@ -16189,7 +16189,7 @@
     {
       "bytes": 6819,
       "chars": 4547,
-      "doc_digest": "563d151eb3c2ce4b",
+      "doc_digest": "7227779dea7fc92a",
       "doc_id": "domain-profiles/mri-reconstruction/PROFILE",
       "path": "domain-profiles/mri-reconstruction/PROFILE.md",
       "section_count": 8,
@@ -16296,7 +16296,7 @@
           "char_end": 4068,
           "char_start": 2566,
           "chars": 1502,
-          "digest": "7c3734683feae179",
+          "digest": "5f7be88b36ea5db5",
           "level": 2,
           "line_end": 106,
           "line_start": 69,
