@@ -21,7 +21,8 @@ Research Experience → Policy Hypothesis → Replay Evaluation → Controlled A
 
 1. **不改 Harness**：不动基础模型、推理协议、原生 Agent 调度、平台工具接口与权限模型。
 2. **不改科学架构**：R0—R14、八类 canonical 对象、Discovery/Assurance 双循环、四个语义入口、
-   16 个 Preset、Scheduler 八级硬优先级、Evidence Qualification 全部不变。
+   16 个 Preset、Evidence Qualification 全部不变。**Scheduler 排序与 `EIG ÷ cost` 只是遥测建议**，
+   v3.0 既没有八级硬优先级，也没有执行门禁；策略不得把它们重新引入。
 3. **不新增 canonical 对象或字段**：新增数据全部落 route 控制平面（telemetry / 派生存储）。
 4. **运行期不得自主改 Skill 源码**：`SKILL.md`、`references/`、`presets/`、`scripts/`、
    `templates/`、`schemas/`、`preset-registry.json`、`shared-contract.md`、
@@ -104,8 +105,10 @@ Skill-RSI 追加 `rsi_full` / `rsi_shadow` / `rsi_without_trajectory` / `rsi_wit
 - 候选探索顺序（`probe_order`）
 - 保持探索下限的局部资源分配建议（`local_resource_allocation`，必须 `keep_exploration_floor: true`）
 
-不得改变：Scheduler 八级硬优先级、`EIG ÷ cost` 固定判定、执行门禁、Evidence Qualification、
-Research Contract、主研究锚点、已冻结实验计划、核心评价标准。
+不得改变：Evidence Qualification、Research Contract、主研究锚点、已冻结实验计划、
+核心评价标准，以及「没有执行门禁、没有八级硬优先级」这一 v3.0 边界。
+`EIG ÷ cost` 与调度器顺序只作**排序建议**：策略可以调整建议顺序，
+但不得把建议变成实验能否执行的判据。
 
 ### 5.2 候选结构
 
@@ -241,10 +244,11 @@ PROPOSED → SHADOW → REPLAY_EVALUATED → BOUNDED_TRIAL → VALIDATED → ACT
 
 ```text
 policy/ 中 ACTIVE 候选 → advice_from_active_policy() → strategy_memory.strategy_decision()
-    → 同一 EIG÷cost 层内重排（只重排已通过硬门禁的动作）→ research-loop 的实际派遣
+    → 在 EIG÷cost 建议顺序内重排候选动作 → research-loop 采纳、拒绝或改写（都如实记录）
 ```
 
-`research-loop` 优先采用该选择；选择无法实施时如实报告 `reason_if_not`，不制造差异。
+`research-loop` 可以把该顺序当建议采用；不采用或无法实施时如实报告 `reason_if_not`，不制造差异。
+执行与否不取决于策略排序：v3.0 没有执行门禁，也没有八级硬优先级。
 策略是否被实际派遣记录在决策轨迹与 `scheduler.strategy_decisions[]` 中。
 
 ## 6. 三类 Delta
@@ -309,7 +313,8 @@ BLOCK。用户自带正则（`op: regex`/`matches`）一律拒绝，避免 ReDoS
 ## 10. 自检
 
 - [ ] 没有新增第九类 canonical 对象或字段。
-- [ ] 策略只通过 `strategy_decision()` 生效，未替换硬优先级与 `EIG ÷ cost`。
+- [ ] 策略只通过 `strategy_decision()` 生效，仍只是排序建议；没有把 `EIG ÷ cost`
+      或调度器顺序变成执行判据。
 - [ ] 未执行分支返回 `NO_SUPPORT`，没有被计入任何晋升证据。
 - [ ] `policy_delta` 带评价等级，未把「提出候选」写成「策略已提升」。
 - [ ] 运行期没有修改 Skill 源码；生产写入全部落在白名单路径内。
@@ -329,13 +334,14 @@ BLOCK。用户自带正则（`op: regex`/`matches`）一律拒绝，避免 ReDoS
 **三条不可让步的边界：**
 1. **科研事实仍由证据裁决。** 决策轨迹与策略记忆是控制平面经验，**永不写入 `evidence[]`**，
 也不能用「某策略在三个项目失败」去否证任何科学机制。
-2. **策略只能改策略。** 只允许调整探索算子偏好、菜单选择、同层动作排序、策略适用性、
-候选探索顺序与保留探索下限的局部分配；八级硬优先级、`EIG ÷ cost`、执行门禁、
-Evidence Qualification、契约与锚点、冻结实验计划一律不动。
+2. **策略只能改策略。** 只允许调整探索算子偏好、菜单选择、建议顺序、策略适用性、
+候选探索顺序与保留探索下限的局部分配；Evidence Qualification、契约与锚点、
+冻结实验计划一律不动。`EIG ÷ cost` 与调度器顺序是建议，策略可以改建议顺序，
+但**不得**制造执行门禁或八级硬优先级（v3.0 已删除）。
 3. **运行期不得自主修改 Skill 源码。** 源码冻结与写入白名单按**规范化真实路径**判定；
 检测到修改立即 `HOLD`、写审计事件、停止应用策略，且**不自动修订源码**。
 **真实消费者（缺一不可）：** 晋升后的策略只经现有 `strategy_memory.strategy_decision()`
-在同一 `EIG ÷ cost` 层内重排已通过硬门禁的动作，由 `research-loop` 实际派遣；
+在 `EIG ÷ cost` 建议顺序内重排候选动作，由 `research-loop` 采纳或拒绝（采纳与否都写决策轨迹）；
 选择是否被采用、是否真正改变派遣写入决策轨迹与 `scheduler.strategy_decisions[]`。
 改不动就如实记录原因，**不得制造差异**。
 **等级不得混淆：** L1 实现有效性、L2 运行有效性、L3 科研改进必须分别申报。

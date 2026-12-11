@@ -286,7 +286,7 @@ R0 Research Contract ─▶ R1 Research World Model ─▶ R2 Field Mapping
 | `theory_lens` | 字符串 | ✅ | 用什么理论视角看问题 |
 | `nearest_prior` | 字符串 | ✅ | 最近的前作（可引 `LIT<n>`） |
 | `falsifier` | 字符串 | ✅ | |
-| `expected_information_gain` | 数值（如 `0.0`） | ✅ | EIG 排序用（spec §4） |
+| `expected_information_gain` | 数值（如 `0.0`） | ✅ | EIG 排序建议用（spec §4）；不构成放行条件 |
 | `status` | `active` \| `elite` \| `archived` \| `killed` | ✅ | |
 | `niche` | 七个 QD 科学结构轴之一（**V6 强制**）：`assumption-shift` / `formulation-shift` / `representation-shift` / `mechanism-shift` / `theory-shift` / `evaluation-shift` / `boundary-shift` | ✅ | V6；QD archive 的前提。**与 R12 的叙事 preset `N1`—`N10` 无关**，不得混用 |
 | `island` | `P1`—`P6` / `local` | ✅ | 该候选由哪条 escape 轨产生（默认开启 `P1`—`P4`；`local` = Local Search）；**V13 强制**。**`P3` 不出现在这里** —— 它只产 typed intermediate（见 §5.0 规则 1） |
@@ -691,7 +691,8 @@ S 只查**齐全 / 必填 / 类型 / 枚举 / 对象形状**；语义一致性�
 - **R6**：读 `hypotheses[]`、`uncertainties[]`、`failures[]`；写 `hypotheses[].status`（`active` / `elite` / `archived` / `killed`）、`expected_information_gain` 更新、`failures[]`（被搁置的假设记 `kind: deprioritized`）、`uncertainties[]`（收敛或新增）
 - **R7**：读 `claims[]`、`evidence[]`、`assumptions[]`、`hypotheses[]`；写 `assurance[]`（`kill_condition`、`discriminating_test`）、`failures[]`（攻击暴露的缺口）、`uncertainties[]`。**首轮（R8 之前）审的是 R3—R6 落盘的 seed `claims[]` / `hypotheses[]` / `assumptions[]`** —— 此时还没有 `claims[].contract`；**第二轮起**才审契约。两个时点都**不得**要求 artifact 审计（spec §5）
 - **R8**：读 `claims[]`、`evidence[]`、`literature[]`、`assurance[]`；写 `evidence[]`（`epistemic_status` 定档、`kind`、`strength`、`scope`、`source_ref`、`supports` / `contradicts`）、`claims[].supporting_evidence` / `refuting_evidence` / `scope`、`uncertainties[]`（缺失证据 → `U` 条目，`cheapest_discriminating_test: TBD` 起步）
-- **R9**：读 `uncertainties[]`（`importance ∈ {critical, high}` 且 `uncertainty: high`）、`claims[]`、`evidence[]`；写 `experiments[]`（`parent` 建树、`stage` 可选标注、失败实验 `status: failed` **仍留在** `experiments[]`）、`failures[]`、`assurance[].discriminating_test` 指向新 `X`。排序**必须**写出：改哪条 `U`、预期改变方向、成本口径（EIG，spec §4）
+- **R9**：读 `uncertainties[]`（`importance ∈ {critical, high}` 且 `uncertainty: high`）、`claims[]`、`evidence[]`；写 `experiments[]`（`parent` 建树、`stage` 可选标注、失败实验 `status: failed` **仍留在** `experiments[]`）、`failures[]`、`assurance[].discriminating_test` 指向新 `X`。排序**建议**写出：改哪条 `U`、预期改变方向、成本口径（EIG，spec §4）；EIG 只作记录与建议，
+不作为执行条件
 - **R10**：读 全 state + artifact（code / logs / failed runs）；写 `repairs[]`（`flaw` / `disposition` / `state_delta` / `closure` 齐备），并**立即执行 `state_delta`**：改 `claims[].status` / `scope` / `known_flaws`、`experiments[].status`、`uncertainties[].status`、`hypotheses[].status`。一致性审计链 `Claim ↔ Method ↔ Code ↔ Result ↔ Conclusion`
 - **R11**：读 全 state；写 把 R2—R10 的增量**归并**成一份一致 state：去重、ID 永不复用、`TBD` 要么消掉要么保留并挂 `U`；跑 `state_check.py`，退出码非 `0` **不得**进入 R12
 - **R12**：读 `claims[]`、`evidence[]`、`literature[]`、`assurance[]`、`uncertainties[]`；写 默认**零写入**（叙事是视图，不是 artifact）；仅当叙事暴露新缺口时新增 `uncertainties[]`（`status: open`）。**不得**新增 `evidence[]`，**不得**提高既有条目的 `epistemic_status`

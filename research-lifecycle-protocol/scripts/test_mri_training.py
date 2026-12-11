@@ -287,6 +287,44 @@ class GtFreeTests(ProjectCase):
     def test_unknown_selection_mode_is_rejected(self) -> None:
         self.rejects(gt_free_report(selection="val_subset"), "MRI_TRAINING_SELECTION")
 
+    def test_gt_free_selection_on_the_test_split_is_rejected(self) -> None:
+        for scope in ("test", "held-out test split", "测试集", "TEST"):
+            with self.subTest(scope=scope):
+                self.rejects(gt_free_report(selection_scope=scope), "selection_scope")
+
+    def test_validation_scope_is_still_legal(self) -> None:
+        for scope in ("validation", "val split", "验证集", "train/val by subject"):
+            with self.subTest(scope=scope):
+                selection, _ = self.validate(gt_free_report(selection_scope=scope))
+                self.assertEqual(selection, "gt_free_frozen")
+
+
+class FullValSelectionScopeTests(ProjectCase):
+    """有 GT 的 full_val_gt 同样不得用测试集选模。"""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.set_profile(gt_profile())
+
+    def test_full_val_gt_on_the_test_split_is_rejected(self) -> None:
+        for scope in ("test", "test split", "测试集", "heldout_test"):
+            with self.subTest(scope=scope):
+                self.rejects(gt_report(selection_scope=scope), "selection_scope")
+
+    def test_full_val_gt_on_validation_still_passes(self) -> None:
+        for scope in ("validation", "val split", "验证集", "dev"):
+            with self.subTest(scope=scope):
+                selection, summary = self.validate(gt_report(selection_scope=scope))
+                self.assertEqual(selection, "full_val_gt")
+                self.assertEqual(summary["best_val_metric"], "PSNR")
+
+    def test_scope_is_not_required_for_full_val_gt(self) -> None:
+        """不写 selection_scope 时不因缺失被拒：只禁止明确写成测试集。"""
+        report = gt_report()
+        report.pop("selection_scope", None)
+        selection, _ = self.validate(report)
+        self.assertEqual(selection, "full_val_gt")
+
 
 class CsmSourceTests(ProjectCase):
     """MRI-10：默认强制数据集存储 CSM；联合估计是唯一方法类别例外。"""

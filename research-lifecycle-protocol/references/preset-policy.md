@@ -149,8 +149,9 @@ python3 scripts/preset_router.py authorize --state <S> --revoke                 
 
 ## 5.3 策略写者权限与 post-update Assurance
 
-**派遣不设整体放行条件。** 动作来自遥测的 `next_actions`，按 `EIG ÷ cost` 排序。读 state 是为了
-确认动作仍然成立（实验没做过、方向没被否证），不是为了取得许可。缺遥测、缺内部记录不阻塞。
+**派遣不设整体放行条件。** 动作来自遥测的 `next_actions`。scheduler / Strategy Memory 给出
+`EIG ÷ cost` 顺序**作为建议**，Agent 按科学判断选步。读 state 是为了确认动作仍然成立
+（实验没做过、方向没被否证），不是为了取得许可。缺遥测、缺内部记录不阻塞。
 
 **策略写者与校验者统一。** `cognition.STRATEGY_REVISION_ACTORS = (R3,R4,R5,R6,R11,CIE)` 是唯一权威：
 Meta-Controller（`CIE`）负责写入，R14 只提出建议（`SV6`）。写入前**先整组校验**（`SV1`/`SV3`/`SV5`/
@@ -168,10 +169,12 @@ R7 读 state、结果记录、证据与规范，做四项检查，给 PASS / FAI
 
 审计结论：`recommend_strategy()` 产出菜单/算子/结构轴，但**没有任何消费者**；
 `next_actions[]` 按它自己的规则（`EIG ÷ cost`）排序；`strategy_memory apply` 只打印建议。
-闭环由 `strategy_memory.strategy_decision()` 补上，规则如下：
+闭环由 `strategy_memory.strategy_decision()` 补上。**它是排序建议，不是放行判据**：
+v3.0 没有八级硬优先级，也没有「必须落在某个 EIG 层」的执行条件。规则如下：
 
-1. **优先级不动**：最优层仍由 `EIG ÷ cost` 决定（复用 `EIG_WEIGHT`/`COST_WEIGHT`）。
-2. **只在同层重排**：建议只能改变最优层内部的顺序，不得把低层动作提到高层。
+1. **排序只是建议**：`EIG ÷ cost` 仍用于给出推荐顺序（复用 `EIG_WEIGHT`/`COST_WEIGHT`），
+   但 Agent 可以按科学判断选择别的动作；选择结果写进决策轨迹。
+2. **只在同层重排**：建议只在推荐层内部调整顺序，不会把动作标成禁止。
 3. **只重排合法动作**：状态与遥测对不上的动作、目标实验已经消失的动作一律排除。
 4. **亲和度只看声明字段**：动作 `target` 指向的 `hypotheses[].operator`/`island` 与建议一致，
    或 `uncertainties[].cheapest_discriminating_test` 正是该动作；**不从散文推断**。

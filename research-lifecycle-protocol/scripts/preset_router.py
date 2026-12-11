@@ -1721,9 +1721,10 @@ def _loop_step(ctx: Dict[str, Any], *,
     Insight-to-Method suggestion, the domain attribution/TAG advice (as notes), and the
     invariant that ``strategy_choice`` may only pick one of the Scheduler's own next actions.
 
-    ``strategy_choice`` is the action the Strategy Decision Adapter selected inside the same
-    `EIG ÷ cost` tier and the same legal set (`Skill-RSI` §4.2). It only replaces
-    ``candidate_actions[0]`` when it is one of the Scheduler's own actions.
+    ``strategy_choice`` is the action the Strategy Decision Adapter recommends from the
+    Scheduler's own next actions (`Skill-RSI` §4.2). The `EIG ÷ cost` order is advice, not a
+    gate, so the choice may differ from ``candidate_actions[0]``; when it does, the step says
+    so instead of pretending the order was unchanged.
     """
     state = ctx["state"]
     notes: List[str] = []
@@ -1801,12 +1802,21 @@ def _loop_step(ctx: Dict[str, Any], *,
                                 gap=ctx.get("anchor_gap"), route_dir=ctx.get("route_dir"))
     if method_step:
         payload = dict(method_step)
+        # I2M 自己的 blocked/hold 是**方法转化**层面的科学诊断（例如设计契约未通过），
+        # 原样保留，不伪装成“通过”。但它不是实验执行许可，也不拦普通实验：
+        # blocks_experiments 明确为 False，loop 状态仍是 ok。
         payload.update({
             "status": LOOP_STEP_STATUS, "advisory": True,
             "notes": list(notes), "suggested_next_actions": list(suggestions),
-            "blocked": False, "hold": False, "hold_reason": None,
+            "blocked": bool(method_step.get("blocked")),
+            "hold": bool(method_step.get("hold")),
+            "hold_reason": method_step.get("hold_reason"),
+            "diagnostic_scope": "method_transition",
+            "blocks_experiments": False,
             "resume_decision": resume, "contract": contract_summary,
             "candidate_actions": actions, "dispatched_action": None,
+            # 旧调用方会读 `dispatched`；I2M 步骤从不派遣动作，如实为 False。
+            "dispatched": False,
         })
         return payload
 
@@ -1824,7 +1834,11 @@ def _loop_step(ctx: Dict[str, Any], *,
                 payload.update({
                     "status": LOOP_STEP_STATUS, "advisory": True,
                     "notes": list(notes), "suggested_next_actions": list(suggestions),
-                    "blocked": False, "hold": False, "hold_reason": None,
+                    "blocked": bool(override.get("blocked")),
+                    "hold": bool(override.get("hold")),
+                    "hold_reason": override.get("hold_reason"),
+                    "diagnostic_scope": "method_transition",
+                    "blocks_experiments": False,
                     "resume_decision": resume, "contract": contract_summary,
                     "candidate_actions": actions, "dispatched_action": None,
                     "preempted_diagnosis": scheduler_first,
@@ -2798,7 +2812,7 @@ def _handle_strategy_evolution(ctx: Dict[str, Any], apply: bool) -> Dict[str, An
     """Advice → decision → dispatch, using the Strategy Decision Adapter.
 
     `changed_decision` is the adapter's own verdict about the *action selection*, not a claim
-    about research capability: the adapter may only reorder inside the best `EIG ÷ cost` tier
+    about research capability: the adapter only reorders inside the recommended `EIG ÷ cost` list
     and only among actions that already pass the hard gates. When it cannot change anything it
     says why, and the preset reports `NO_CHANGE`.
     """

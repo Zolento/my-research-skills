@@ -514,16 +514,27 @@ class TestReviewFindings(RuntimeBase):
             proc = self.project.experiment("list", "--project", ".", "--route", route, "--json")
             self.assertEqual(proc.returncode, 4, route)
 
-    def test_results_symlink_out_of_the_project_is_refused(self):
-        """P2-5：results/<route> 指向项目外时拒绝写入。"""
+    def test_results_symlink_to_an_external_disk_is_allowed(self):
+        """v3.0：项目明确把 results 指到外部数据盘是合法的，不是非法运行环境。"""
         outside = pathlib.Path(self.tmp.name) / "outside"
         outside.mkdir()
         (self.project.root / "results").mkdir(parents=True, exist_ok=True)
         (self.project.root / "results" / "D").symlink_to(outside, target_is_directory=True)
         proc = self.project.experiment("new", "--project", ".", "--route", "D",
                                        "--title", "t", "--json")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertTrue((outside / "X1" / "experiment.json").is_file())
+
+    def test_results_symlink_into_the_code_directory_is_refused(self):
+        """仍然拒绝把运行记录写进 experiments/。"""
+        (self.project.root / "experiments" / "D").mkdir(parents=True)
+        (self.project.root / "results").mkdir(parents=True, exist_ok=True)
+        (self.project.root / "results" / "D").symlink_to(
+            self.project.root / "experiments" / "D", target_is_directory=True)
+        proc = self.project.experiment("new", "--project", ".", "--route", "D",
+                                       "--title", "t", "--json")
         self.assertEqual(proc.returncode, 4, proc.stderr)
-        self.assertEqual(list(outside.iterdir()), [])
+        self.assertEqual(list((self.project.root / "experiments" / "D").iterdir()), [])
 
     def test_a_planned_run_cannot_be_marked_completed(self):
         """P2-12：从未启动的运行不能直接标成 completed。"""

@@ -52,6 +52,10 @@ class FreedomBase(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def write_state(self, state: dict) -> None:
+        self.project.state_path.write_text(
+            json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+
     def new(self, *args: str) -> subprocess.CompletedProcess:
         return self.project.experiment("new", "--project", ".", "--route", "F",
                                        "--json", *args)
@@ -393,6 +397,105 @@ class TestReviewFollowUps(FreedomBase):
         proc = self.project.experiment("mark", xid, "r1", "--project", ".", "--route", "F",
                                        "--status", "completed")
         self.assertEqual(proc.returncode, 4, proc.stdout + proc.stderr)
+
+
+class TestProjectScopeUniqueness(FreedomBase):
+    """project scope 下编号全项目唯一；route scope 保持原行为。"""
+
+    def test_an_explicit_id_taken_in_another_route_is_refused(self):
+        self.assertEqual(self.project.experiment(
+            "new", "--project", ".", "--route", "A", "--xid", "X5", "--json").returncode, 0)
+        proc = self.project.experiment("new", "--project", ".", "--route", "B",
+                                       "--xid", "X5", "--scope", "project", "--json")
+        self.assertEqual(proc.returncode, 3, proc.stdout + proc.stderr)
+        self.assertIn("project scope", proc.stderr)
+        self.assertFalse((self.project.root / "results" / "B" / "X5").exists())
+
+    def test_route_scope_still_allows_the_same_number_in_another_route(self):
+        self.assertEqual(self.project.experiment(
+            "new", "--project", ".", "--route", "A", "--xid", "X5", "--json").returncode, 0)
+        proc = self.project.experiment("new", "--project", ".", "--route", "B",
+                                       "--xid", "X5", "--scope", "route", "--json")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_concurrent_project_scope_allocation_never_duplicates(self):
+        results = []
+        threads = [threading.Thread(target=lambda r=route: results.append(
+            self.project.experiment("new", "--project", ".", "--route", r,
+                                    "--scope", "project", "--json")))
+                   for route in "ABCDEF"]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=60)
+        xids = [json.loads(proc.stdout)["xid"] for proc in results if proc.returncode == 0]
+        self.assertEqual(len(xids), 6, [proc.stderr for proc in results])
+        self.assertEqual(len(set(xids)), 6, xids)
+        # 每个编号只有一个目录，不出现同号两份
+        all_dirs = [path.name for path in (self.project.root / "results").rglob("X*")
+                    if path.is_dir()]
+        self.assertEqual(len(all_dirs), 6, all_dirs)
+
+
+class TestAmbiguousHistory(FreedomBase):
+    """不同历史身份并存时不得静默挑一个。"""
+
+    def test_two_numeric_equivalents_without_an_exact_name_are_reported(self):
+        route = self.project.root / "results" / "F"
+        # 两个都不是 X43 的精确 slug：一个零填充、一个是历史字母身份
+        (route / "X043-alpha").mkdir(parents=True)
+        (route / "F43-beta").mkdir(parents=True)
+        self.write_state({**self.base_state, "experiments": [
+            {"id": "X43", "status": "planned"}]})
+        proc = self.project.experiment("run", "X43", "--project", ".", "--route", "F",
+                                       "--run-id", "r1", "--json")
+        self.assertEqual(proc.returncode, 4, proc.stdout + proc.stderr)
+        self.assertIn("数字等价", proc.stderr)
+        self.assertFalse((route / "X043-alpha" / "runs").exists())
+        self.assertFalse((route / "F43-beta" / "runs").exists())
+
+    def test_an_explicit_slug_directory_wins_over_a_padded_one(self):
+        route = self.project.root / "results" / "F"
+        (route / "X44-slug").mkdir(parents=True)
+        (route / "X044").mkdir(parents=True)
+        self.write_state({**self.base_state, "experiments": [
+            {"id": "X44", "status": "planned"}]})
+        proc = self.project.experiment("run", "X44", "--project", ".", "--route", "F",
+                                       "--run-id", "r1", "--json")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertTrue((route / "X44-slug" / "runs" / "r1" / "run.json").is_file())
+        self.assertFalse((route / "X044" / "runs").exists())
+
+
+class TestRunRecordMerge(FreedomBase):
+    """运行结束与人工备注同时发生：两个事实都保留。"""
+
+    def test_a_mark_during_the_run_survives_the_final_write(self):
+        xid = json.loads(self.new().stdout)["xid"]
+        finished = {}
+
+        def launch():
+            finished["proc"] = self.project.experiment(
+                "run", xid, "--project", ".", "--route", "F", "--run-id", "r1",
+                "--json", "--", sys.executable, "-c",
+                "import time; time.sleep(2.0)")
+
+        runner = threading.Thread(target=launch)
+        runner.start()
+        import time as _time
+        _time.sleep(0.8)
+        self.project.experiment("mark", xid, "r1", "--project", ".", "--route", "F",
+                                "--status", "stopped", "--note", "人工叫停")
+        runner.join(timeout=60)
+        # 人工叫停不被报成成功：退出码反映最终记录，而不是进程自己的 0
+        self.assertEqual(finished["proc"].returncode, 3, finished["proc"].stderr)
+        record = json.loads((self.project.root / "results" / "F" / xid / "runs" / "r1" /
+                             "run.json").read_text())
+        self.assertEqual(record["status"], "stopped")
+        self.assertIn("人工叫停", record["notes"])
+        # 进程退出事实没有被抹掉
+        self.assertEqual(record["exit_code"], 0)
+        self.assertEqual(record["manual_status"], "stopped")
 
 
 if __name__ == "__main__":

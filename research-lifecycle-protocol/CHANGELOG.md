@@ -169,6 +169,11 @@
   唯一入口与 receipt digest 表述；保留全部物理与泄漏约束。
 - **MRI 检查入口与判据**：新增 `mri_training.py validate --config`；GT 指标改规范名匹配
   （含 `NMSE`/`SSIM`，仍允许测量域残差）；`uses_loss_measurements` 在 `validate_report` 同样拒绝。
+- **发布前收尾**：project scope 编号全项目唯一（显式冲突拒绝 + 并发分配短时互斥）；
+  允许外部结果盘，仍拒绝代码目录/控制根/其他实验目录；结果目录优先精确身份与明确 slug，
+  歧义报错；`cmd_run` 的记录更新与 `mark` 共用同一把锁，进程退出事实与人工状态都保留；
+  退出码跟随最终记录；测试集选模检查覆盖 `full_val_gt`；loop 保留 I2M 诊断并标注
+  `blocks_experiments: false`；八级硬优先级与 `EIG ÷ cost` 在文档里改为排序建议。
 - **复核追加修复**：`scientific-replanning` 不再恒 HOLD；`switch` 容忍缺 scheduler；
   删除 12 份 Preset 的「防重入守卫」措辞与 `I2M50/51/52`；缺认知索引降为 advisory；
   旧预算键不再投影为用户资源；上下文超预算改为 advisory；`results` 父级符号链接被拒；

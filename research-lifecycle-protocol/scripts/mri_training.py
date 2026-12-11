@@ -261,6 +261,21 @@ def validate_report_ref(report: Dict[str, Any], project: Path,
             "lint": report_lint_status(text)}
 
 
+#: 表示「测试划分」的词。`validation` 里不含 `test`，`test`/`测试`/`held-out test` 都命中。
+TEST_SCOPE_WORDS = ("test", "测试", "holdout_test", "held_out_test")
+
+
+def _reject_test_selection_scope(report: Dict[str, Any]) -> None:
+    """选模范围落在测试划分上时拒绝（full_val_gt 与 gt_free_frozen 都适用）。"""
+    scope = str(report.get("selection_scope") or "")
+    folded = scope.casefold().replace("-", "_").replace(" ", "_")
+    if any(word in folded for word in TEST_SCOPE_WORDS):
+        raise ValueError(
+            "MRI_TRAINING_SELECTION: selection_scope 不得包含测试划分"
+            f"（当前为 {scope!r}）；选模只能在验证划分（或冻结的无 GT 规则）上做，"
+            "测试集只在选模冻结之后评估一次")
+
+
 def validate_report(report: Dict[str, Any], project: Path,
                     profile: Any) -> Tuple[str, Dict[str, Any]]:
     """校验一份绑定配置的 `mri_training` 报告，返回 (selection, 归一化摘要)。
@@ -284,6 +299,9 @@ def validate_report(report: Dict[str, Any], project: Path,
     summary: Dict[str, Any] = {"selection": selection, "csm": csm,
                                "report_ref": validate_report_ref(
                                    report, project, selection, csm["mode"])}
+    # 选模范围不得落在测试划分上 —— 两种协议都适用。
+    # 用测试集挑模型等于用测试 GT 调参，full_val_gt 也不例外。
+    _reject_test_selection_scope(report)
 
     model_selection = (getattr(profile, "config", {}) or {}).get("model_selection") \
         if getattr(profile, "active", False) else None
@@ -342,13 +360,6 @@ def validate_report(report: Dict[str, Any], project: Path,
             "MRI_TRAINING_SELECTION: GT-free 的 selection_metric 不能是 "
             f"{report['selection_metric']}（PSNR/SSIM/NMSE 这类指标需要全采样参考，"
             "不能用于无 GT 选模）")
-    # 选模范围不得落在测试划分上（用测试集挑模型等于用测试 GT 调参）。
-    scope = str(report.get("selection_scope") or "")
-    for word in ("test", "测试"):
-        if word in scope.lower() or word in scope:
-            raise ValueError(
-                "MRI_TRAINING_SELECTION: selection_scope 不得包含测试划分"
-                f"（当前为 {scope!r}）；选模只能在验证划分或冻结的无 GT 规则上做")
     if profile.active:
         gt = profile.config.get("gt")
         model = profile.config.get("model_selection")

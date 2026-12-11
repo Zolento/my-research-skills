@@ -119,44 +119,94 @@ def route_root(project: Path, route: str, create: bool = False) -> Path:
     return control_root(project, create=create) / "routes" / route
 
 
+#: 任何情况下都不允许把运行记录写进去的地方。
+_FORBIDDEN_RESULT_ROOTS = ("experiments", ".research-lifecycle-protocol",
+                          ".research-idea-pipeline")
+
+
+def _forbidden_result_target(project: Path, route: str, real: Path) -> Optional[str]:
+    """`real` 是否是禁止写入的位置；是就返回原因。"""
+    def inside(path: Path) -> bool:
+        return real == path or str(real).startswith(str(path) + os.sep)
+
+    for name in _FORBIDDEN_RESULT_ROOTS:
+        if inside(project / name):
+            return f"{project / name}（代码/控制目录）"
+    # 其他路线的结果目录：一个实验的运行记录不能落到另一个实验的目录里。
+    routes = project / "results"
+    if routes.is_dir() and not routes.is_symlink():
+        for entry in routes.iterdir():
+            if entry.is_dir() and entry.name != route and inside(entry):
+                return f"{entry}（另一条路线的结果目录）"
+    return None
+
+
 def results_root(project: Path, route: str) -> Path:
     """结果目录：`<project>/results/<route>`。
 
-    绝不回退到 `experiments/<route>/`（那是代码目录）。若 `results/<route>` 是符号链接
-    并指向项目外或代码目录，抛 StorageError，而不是把结果写到别处。
+    默认是项目内的 `results/<route>`。项目**明确**把 `results` 或 `results/<route>`
+    指到外部数据盘是允许的：外部结果存储不是非法运行环境。
+    仍然拒绝写入代码目录（`experiments/`）、控制根，以及其他路线/实验的目录。
     """
     project = Path(project).expanduser().resolve()
-    # 逐级检查：`results` 本身也可能是指向 experiments/ 或项目外的符号链接，
-    # 只看叶子目录会被绕过。
+    # 逐级检查：`results` 本身也可能被换成符号链接，只看叶子目录会被绕过。
     for candidate in (project / "results", project / "results" / route):
         if not candidate.is_symlink():
             continue
         real = candidate.resolve()
-        inside = real == project or str(real).startswith(str(project) + os.sep)
-        if not inside or str(real).startswith(str(project / "experiments")):
+        reason = _forbidden_result_target(project, route, real)
+        if reason:
             raise StorageError(
-                f"结果目录是符号链接且指向项目外或代码目录：{candidate} -> {real}")
+                f"结果目录是符号链接且指向不可写位置：{candidate} -> {real}；"
+                f"拒绝原因：{reason}")
     return project / "results" / route
 
 
 def results_dir(project: Path, route: str, name: str) -> Path:
     """该实验的结果目录：`results/<route>/<name>/`。
 
-    已有历史结果目录（含 `XID-slug` 写法）优先复用；否则用规范位置。
+    选择顺序（先精确、后等价，绝不由排序决定身份）：
+
+    1. 同名目录 `X40/` —— 精确身份，直接复用；
+    2. 明确的 slug 归属 `X40-slug/`、`X40_slug/`（头部就是该编号）—— 唯一时复用；
+    3. 数字等价目录 `X040/`、`X040-old/` —— 唯一时复用；
+    4. 以上都不唯一 → 报歧义并列出候选，不静默挑一个。
+
     永远不会返回 `experiments/` 或控制根——那两处只是身份登记，不是结果存放地。
     """
     root = results_root(project, route)
     plain = root / name
     if plain.exists():
         return plain
-    if root.is_dir():
-        number = xid_number(name)
-        for entry in sorted(root.iterdir()):
-            # 数字等价（X40 / X040 / F040）与 `XID-slug`、`XID_slug` 都指向同一个实验，
-            # 否则同一实验的两次运行会被分到两个目录，list 里出现两行。
-            head = re.split(r"[-_]", entry.name, maxsplit=1)[0]
-            if entry.is_dir() and entry.name != name and xid_number(head) == number:
-                return entry
+    if not root.is_dir():
+        return plain
+    number = xid_number(name)
+    slug: List[Path] = []
+    numeric: List[Path] = []
+    for entry in sorted(root.iterdir()):
+        if not entry.is_dir():
+            continue
+        head = re.split(r"[-_]", entry.name, maxsplit=1)[0]
+        if entry.name == name:
+            continue
+        if head == name:
+            slug.append(entry)
+        elif xid_number(head) == number:
+            numeric.append(entry)
+    if slug:
+        if len(slug) > 1:
+            raise StorageError(
+                f"实验 {name} 有多个 slug 结果目录："
+                + "、".join(str(item) for item in slug)
+                + "；请把运行记录写到哪一个说清楚（改目录名或指定编号）")
+        return slug[0]
+    if numeric:
+        if len(numeric) > 1:
+            raise StorageError(
+                f"实验 {name} 有多个数字等价的历史结果目录："
+                + "、".join(str(item) for item in numeric)
+                + "；它们可能是不同身份，按编号无法唯一确定，请先确认归属")
+        return numeric[0]
     return plain
 
 
@@ -420,6 +470,18 @@ def cmd_new(args: argparse.Namespace) -> int:
     if _require_route(args.route) is not None:
         return EXIT_ENV
     scope = getattr(args, "scope", "route") or "route"
+    if scope not in ("route", "project"):
+        print(f"[env] --scope 只能是 route 或 project：{scope!r}", file=sys.stderr)
+        return EXIT_ENV
+    if scope == "project":
+        # project scope 下编号要全项目唯一，扫描与创建必须在同一段短时互斥里完成，
+        # 否则两条路线并发自动分配会各建一个同号目录。只锁分配这一段，不锁训练。
+        with _record_lock(project / "results", ".xid.lock"):
+            return _new_locked(args, project, scope)
+    return _new_locked(args, project, scope)
+
+
+def _new_locked(args: argparse.Namespace, project: Path, scope: str) -> int:
     existing = existing_experiments(project, args.route)
     series = sorted(existing, key=lambda name: (xid_number(name) or 0, name))
     xid = args.xid or next_xid(project, args.route, scope)
@@ -447,10 +509,17 @@ def cmd_new(args: argparse.Namespace) -> int:
               f"请直接复用 `run {other} --route {args.route}`，不要新建同号实验",
               file=sys.stderr)
         return EXIT_ENV
-    # 别的路线用同一数字是合法的（路线内编号），但 X 将只能带 --route 解析，如实提示。
+    # 别的路线用同一数字：route scope 下合法（只是解析时要带 --route）；
+    # project scope 下编号全项目唯一，必须挡住，否则就出现了重复编号。
     cross_route = [f"{route_name}:{other}"
                    for entry in known_numbers(project, None).get(number, [])
                    if entry[0] != args.route for route_name, other in [entry]]
+    if scope == "project" and cross_route:
+        owner = cross_route[0]
+        print(f"[block] project scope 下编号全项目唯一：X{number} 已属于 {owner}。"
+              f"直接 `run {owner.split(':')[1]} --route {owner.split(':')[0]}`，"
+              "或换一个未使用的编号", file=sys.stderr)
+        return EXIT_PROBLEM
     # 编号分配与目录创建之间可能被别的进程插队：冲突就重新扫描并再分配，
     # 不用分布式服务，也不设次数上限式的“配额”，只是保证编号唯一。
     directory = results_root(project, args.route) / xid
@@ -501,15 +570,19 @@ def _run_id() -> str:
     return time.strftime("%Y%m%dT%H%M%S", time.localtime()) + "-" + secrets.token_hex(4)
 
 
-def _record_lock(directory: Path):
-    """同一运行目录的短时互斥（本机 fcntl）。不跨机器，也不覆盖整个训练过程。"""
+def _record_lock(directory: Path, name: str = ".mark.lock"):
+    """短时互斥（本机 fcntl）。不跨机器，也不覆盖整个训练过程。
+
+    `cmd_mark` 用它保护一次记录更新；`cmd_new` 在 project scope 下复用它保护
+    「扫描编号 + 创建目录」这一小段，保证同一文件系统上不同路线不会拿到同一编号。
+    """
     import contextlib
     import fcntl
 
     @contextlib.contextmanager
     def locked():
         directory.mkdir(parents=True, exist_ok=True)
-        handle = (directory / ".mark.lock").open("a+")
+        handle = (directory / name).open("a+")
         try:
             fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
             yield
@@ -517,6 +590,34 @@ def _record_lock(directory: Path):
             fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
             handle.close()
     return locked()
+
+
+def _publish_record(run_dir: Path, record: Dict[str, Any]) -> None:
+    """在运行目录锁内写回记录，保留运行期间的人工状态与人工备注。
+
+    训练不持锁：只有「读磁盘 → 合并 → 原子写」这一小段在锁内。
+    """
+    with _record_lock(run_dir):
+        try:
+            on_disk = _read_json(run_dir / "run.json")
+        except (OSError, ValueError):
+            on_disk = {}
+        if isinstance(on_disk, dict):
+            manual = on_disk.get("status")
+            known = [note for note in on_disk.get("notes") or []
+                     if note not in record["notes"]]
+            record["notes"] = list(record["notes"]) + known
+            if manual and manual != record["status"] and manual in (
+                    "stopped", "interrupted", "failed"):
+                # 人工终态优先保留，但进程退出事实也写进记录，不伪装成同一件事。
+                record["manual_status"] = manual
+                record["notes"].append(
+                    f"进程状态为 {record['status']}"
+                    f"（exit_code={record.get('exit_code')}），人工标记为 {manual}；两者都保留")
+                record["status"] = manual
+            elif manual == "completed" and record["status"] != "completed":
+                record["manual_status"] = manual
+        _write_json(run_dir / "run.json", record)
 
 
 def _check_run_id(run_id: str) -> bool:
@@ -582,7 +683,7 @@ def cmd_run(args: argparse.Namespace) -> int:
                                      stderr=subprocess.STDOUT)
             record["pid"] = child.pid
             record["status"] = "running"
-            _write_json(run_dir / "run.json", record)
+            _publish_record(run_dir, record)
             returncode = child.wait()
         status, exit_code = ("completed" if returncode == 0 else "failed"), returncode
     except FileNotFoundError as exc:
@@ -604,22 +705,12 @@ def cmd_run(args: argparse.Namespace) -> int:
     record.update({"status": status, "exit_code": exit_code, "finished_at": _now(),
                    "duration_seconds": round(finished - started, 1),
                    "wall_time_hours": wall_time_hours(started, finished)})
-    # 运行期间可能有人 `mark` 过这次运行：以磁盘上的记录为准合并，不能把它覆盖掉。
-    try:
-        on_disk = _read_json(run_dir / "run.json")
-    except (OSError, ValueError):
-        on_disk = {}
-    if on_disk.get("updated_at") or on_disk.get("notes"):
-        manual = on_disk.get("status")
-        known = [note for note in on_disk.get("notes") or [] if note not in record["notes"]]
-        record["notes"] = list(record["notes"]) + known
-        if manual in ("stopped", "interrupted", "failed") and manual != status:
-            record["status"] = manual
-            record["notes"].append(f"进程结束时检测到人工状态 {manual}，按人工记录保留")
-    _write_json(run_dir / "run.json", record)
+    # 运行期间可能有人 `mark` 过这次运行：在锁内合并，两个事实都保留，互相不覆盖。
+    _publish_record(run_dir, record)
     final_status = record["status"]
     print(f"{xid} {run_id}  {final_status}  {run_dir}")
-    return EXIT_OK if status == "completed" else EXIT_PROBLEM
+    # 退出码跟最终记录一致：人工叫停或失败不被报成 0（同步命令结束 ≠ 训练成功完成）。
+    return EXIT_OK if final_status in ("completed", "planned") else EXIT_PROBLEM
 
 
 def _process_alive(pid: Any, host: Any) -> Optional[bool]:
@@ -666,6 +757,10 @@ def _runs_of(directory: Path) -> List[Dict[str, Any]]:
             alive = _process_alive(value.get("pid"), value.get("host"))
             if alive is False:
                 status, note = "unknown", "进程已不在，终态未知（可用 mark 补记）"
+            elif alive is None:
+                # 跨主机或没有 pid：只能报告最后记录的状态，不声称它还在跑。
+                note = (f"最后记录状态（{value.get('host') or '未知主机'}，本机无法核实）；"
+                        "同步命令结束不等于训练完成")
         runs.append({"run_id": value.get("run_id") or run_dir.name,
                      "variant": value.get("variant") or "",
                      "status": status,

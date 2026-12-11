@@ -31,6 +31,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import cognition as cg
 import preset_router as pr
@@ -1062,6 +1063,27 @@ class TestAdvisoryContract(unittest.TestCase):
             self.assertTrue(any("outcome_analysis" in note for note in step["notes"]),
                             step["notes"])
             self.assertIsInstance(step["suggested_next_actions"], list)
+
+    def test_loop_keeps_i2m_diagnostics_without_gating_experiments(self):
+        """I2M 说契约未通过时，loop 如实保留诊断，但不把它变成实验执行许可。"""
+        with tempfile.TemporaryDirectory() as temp:
+            state_path = pr._fixture(pathlib.Path(temp) / "A")
+            context = pr.project_context(state_path)
+            held = {"phase": "I2M", "stage": "contract", "step": "HOLD",
+                    "action": "设计契约未通过校验：method_contract_invalid",
+                    "blocked": True, "hold": True,
+                    "hold_reason": "method_contract_invalid",
+                    "i2m": {"diagnostics": [{"rule": "I2M3"}]}}
+            with mock.patch.object(pr.i2m, "loop_step", return_value=held):
+                step = pr._loop_step(context)
+            self.assertEqual(step["status"], "ok")
+            self.assertTrue(step["advisory"])
+            self.assertTrue(step["blocked"], "不得伪造通过状态")
+            self.assertEqual(step["hold_reason"], "method_contract_invalid")
+            self.assertEqual(step["diagnostic_scope"], "method_transition")
+            self.assertFalse(step["blocks_experiments"])
+            self.assertFalse(step["dispatched"])
+            self.assertEqual(step["i2m"]["diagnostics"], [{"rule": "I2M3"}])
 
     def test_failure_recovery_never_requires_a_retry_cap_or_receipt(self):
         with tempfile.TemporaryDirectory() as temp:

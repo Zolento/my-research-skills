@@ -56,8 +56,10 @@
   **agent 不得自行替换主锚点、放宽冻结成功标准，或通过修改叙事制造达标**。
 
 **运行时落点：** `scripts/insight_to_method.py`（readiness/synthesis/contract/minimal-test/progress/
-anchor）；Loop 在**所有硬门禁之后**咨询它（`preset_router._loop_step` 末尾、`stagnation-breaker`），
-因此它**不会**越过完整性、未决攻击、失效传播或人工审批；
+anchor）；Loop 把它作为**建议**咨询（`preset_router._loop_step`、`stagnation-breaker`）。
+v3.0 没有执行门禁：I2M 自己的 `blocked`/`hold_reason` 是方法转化层面的科学诊断
+（例如设计契约未通过），会原样保留在 loop 输出里，但**不拦普通实验**，
+也不构成执行许可（`blocks_experiments: false`）；
 `references/phase-r9-r11-experiment-loop.md` §3.1 与 §4 给出可执行规则与 `method_synthesis` 动作类型。
 
 **决策完整性（第十三轮，机械可校验）：**
