@@ -7,13 +7,14 @@
 缺 `STATUS.md` 的路线。**散文禁令已被证伪，路径合规必须有执行器。**
 
 本脚本只回答一个问题：**这个路径允许写入吗？** 它不判断科学有效性、不判断证据资格、
-不做沙箱隔离。科研规则仍归 `state_check.py` / `domain_profile.py` / `domain_guard.py`。
+不做沙箱隔离，也不检查 `AGENTS.md` 的体积。科研规则仍归 `state_check.py` /
+`domain_profile.py` / `domain_guard.py`。
 
-四层分工（v2.4.0 起）
+四层分工（v3.0 起）
 
     项目根 AGENTS.md      → 执行边界：入口、写入边界、文件归属、交付检查
-    RLP Skill             → 科研生命周期：R0—R14、state、证据资格、门禁
-    项目契约 / 预注册      → 具体实验：配置、判据、预算、数据划分
+    RLP Skill             → 科研生命周期：科研原则、统一实验流程、能力索引
+    项目契约 / 项目配置    → 具体实验：研究目标、数据与评估条件、算力条件
     本脚本                → 目录合规：DI-1—DI-8 的可执行部分
 
 用法
@@ -85,9 +86,6 @@ DOT_TOLERATED = {".git", ".github", ".gitlab", ".dsh", ".agents", ".agents-home"
 RLP_OWNED_DOT = {rlp.MAINTENANCE_DIR}
 PROTECTED_ROOTS = {"dataset", "store", ".git"}
 
-#: Skill 注入的受管块。与 `mri_training.py` 的 BEGIN/END 标记一致。
-MANAGED_BLOCKS = (("<!-- BEGIN RLP MRI TRAINING -->", "<!-- END RLP MRI TRAINING -->"),)
-
 KINDS = ("code", "script", "test", "config", "route-doc", "project-doc",
          "manuscript", "experiment", "result", "log", "checkpoint", "control",
          "scratch")
@@ -138,6 +136,8 @@ def load_policy(project: Path, control: Path) -> Dict[str, Any]:
     for key in ("allow_top_level", "additional_doc_subdirs"):
         if not isinstance(obj.get(key, []), list):
             raise GuardEnvError(f"{path}: {key} 必须是数组")
+    # 历史兼容：旧 policy 可能带 agents_warn_bytes / agents_max_bytes。它们不再参与
+    # 任何判定，也不要求用户删除或迁移；这里只原样读取，保持旧项目可继续运行。
     return obj
 
 
@@ -634,24 +634,6 @@ def check_path(project: Path, path: str, kind: Optional[str] = None,
 # 全树审计（存量项目 triage）
 # --------------------------------------------------------------------------- #
 
-def managed_block_bytes(data: bytes) -> int:
-    """Skill 注入的受管块字节数（`BEGIN/END RLP MRI TRAINING`，可有多段同类块）。"""
-    text = data.decode("utf-8", "replace")
-    total = 0
-    for begin, end in MANAGED_BLOCKS:
-        start = 0
-        while True:
-            left = text.find(begin, start)
-            if left < 0:
-                break
-            right = text.find(end, left)
-            if right < 0:
-                break
-            total += len(text[left:right + len(end)].encode("utf-8"))
-            start = right + len(end)
-    return total
-
-
 def audit(project: Path) -> List[Dict[str, str]]:
     project = Path(project).resolve()
     control = control_root(project)
@@ -692,25 +674,6 @@ def audit(project: Path) -> List[Dict[str, str]]:
                                          for p in ROOT_FILE_PATTERNS):
                 continue
             add(BLOCK, "ROOT-1", name, "未声明的根级文件（根级只留 AGENTS/README/INDEX）")
-
-    agents = project / "AGENTS.md"
-    limit = int(policy.get("agents_max_bytes", 20480))
-    warn_at = int(policy.get("agents_warn_bytes", 12000))
-    if agents.is_file():
-        size = agents.stat().st_size
-        # Skill 托管的块不是项目自己写的内容：它由 mri_training.py 注入并按 SHA 校验，
-        # 手改即违规。体量预算只计**项目自撰部分**，否则「加一段受管规则」就会让
-        # 项目被迫删掉自己的执行边界。这不是放宽阈值，是把被注入的部分排除在计分外。
-        owned = managed_block_bytes(agents.read_bytes())
-        measured = size - owned
-        suffix = f"（已扣除 Skill 受管块 {owned} B，实测项目自撰 {measured} B）" if owned else ""
-        if measured > limit:
-            add(BLOCK, "AGENTS-1", "AGENTS.md",
-                f"项目自撰部分 {measured} B 超过上限 {limit} B{suffix}："
-                "AGENTS.md 管执行边界，不承载 RLP 规则副本")
-        elif measured > warn_at:
-            add(WARN, "AGENTS-1", "AGENTS.md",
-                f"项目自撰部分 {measured} B 超过告警线 {warn_at} B{suffix}")
 
     routes_dir = project / "routes"
     if routes_dir.is_dir():
@@ -917,8 +880,9 @@ def selftest() -> int:
         (root / "docs/A004-theory.md").write_text("x", encoding="utf-8")
         (root / "AGENTS.md").write_text("x" * 30000, encoding="utf-8")
         codes = {f["code"] for f in audit(root)}
-        for code in ("DI-1", "DI-3", "DI-4", "DI-8", "ROOT-3", "AGENTS-1"):
+        for code in ("DI-1", "DI-3", "DI-4", "DI-8", "ROOT-3"):
             expect(f"audit reports {code}", code in codes)
+        expect("large AGENTS.md is not a layout violation", "AGENTS-1" not in codes)
 
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp) / "proj"

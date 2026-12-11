@@ -111,6 +111,7 @@ EXPECTED_TEST_SUITES = (
     "test_v3_runtime.py",
     "test_v3_freedom.py",
     "test_layout_guard.py",
+    "test_agents_template.py",
     "test_mri_training.py",
     "test_report_lint.py",
     "test_policy_evolution.py",
@@ -1147,8 +1148,7 @@ def step_layout_guard() -> Tuple[bool, str]:
             'research-idea-pipeline/project-layout-policy@1'):
         return False, 'layout-policy 模板的 _schema 不是 project-layout-policy@1'
     size = agents.stat().st_size
-    if size > 8_000:
-        return False, f'AGENTS.project.md 为 {size} B，超过 8000 B 的执行边界上限'
+    # 不再设模板字节上限：模板质量由内容必要性决定，体积不参与验收。
     with tempfile.TemporaryDirectory() as tmp:
         project = pathlib.Path(tmp) / 'proj'
         (project / 'routes/A').mkdir(parents=True)

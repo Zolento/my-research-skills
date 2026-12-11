@@ -96,7 +96,30 @@ negative results. It does not check stages, preregistrations, receipts or transa
 `layout_guard.py` classifies paths, enforces document/XID naming and detects overwrite
 conflicts. An experiment is identified by its directory or by its state record, whichever
 exists first — an experiment that lives only in the state or only in `experiments/<R>/` is
-still recognised, and its run records still go to `results/<R>/<XID>/`.
+still recognised, and its run records still go to `results/<R>/<XID>/`. It does not limit
+the size of `AGENTS.md`.
+
+### Project `AGENTS.md` template
+
+[`templates/AGENTS.project.md`](templates/AGENTS.project.md) is the formal project
+collaboration template. It is a general research engineering skeleton plus an entry point
+to RLP, user-supplied long-term constraints and project-specific configuration — not a copy
+of the RLP rulebook, and not a development rule for this skill.
+
+- **New project**: copy it to the project root as `AGENTS.md` and fill in §8.
+- **Existing project**: adopting the new template is optional; it triggers no migration,
+  no overwrite and no mandatory rewrite. A skill update never requires rewriting an
+  existing project's `AGENTS.md`.
+- **MRI project**: the managed training section is injected by
+  `python3 scripts/mri_training.py sync-agents <project>` (marked with
+  `BEGIN/END RLP MRI TRAINING`). Do not hand-edit or maintain a second copy.
+- **Size**: there is no byte, line, section or token limit for `AGENTS.md` and no size
+  exemption. Quality is judged by necessity, correctness, clarity and executability.
+  Historical `agents_max_bytes` / `agents_warn_bytes` settings stay readable but are not
+  enforced.
+
+`scripts/test_agents_template.py` covers copy, hard constraints, managed-section injection
+idempotency and the absence of a size gate.
 
 Experiment ids are `X<n>` (`X1`, `X73`). Numbering may be per route or continuous across the
 whole project (`--scope route|project`); the project's existing convention wins and history is

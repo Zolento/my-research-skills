@@ -52,15 +52,23 @@ XID 注册、`docs/decisions/` 决策记录、路由注册表与 Git 边界。
 `AGENTS.md` 里能改的只有「这个项目把东西放哪、谁可以写」；不能改的是「claim 状态怎么升、
 证据要什么资格、实验要不要预注册」。
 
-### 0.2 `AGENTS.md` 的内容边界与体量
+### 0.2 `AGENTS.md` 的内容边界与使用
 
-采用 [templates/AGENTS.project.md](../templates/AGENTS.project.md)（≤ 6.6 KB）。它只写六节：
-四层分工 / 启动与权威 / 路径与文件归属 / 执行闭环 / 权限与协作 / MRI 受管条款 + 项目配置。
+模板是 [templates/AGENTS.project.md](../templates/AGENTS.project.md)：**通用科研工程协作骨架 +
+RLP 规范入口 + 用户指定的长期约束 + 具体项目配置**。它供使用 RLP 的项目复制到根 `AGENTS.md`，
+填写模板的项目配置节后生效。
 
-- **体量**：超过 10 KB 审计告警，超过 20 KB 判违规（`AGENTS-1`）。
-  `layout-policy.json` 的 `agents_max_bytes` 可调，但调高必须写理由。
-- **受管块**：MRI 训练硬约束由 `scripts/mri_training.py sync-agents` 写入并校验 SHA，
-  **手改即违规**。它是 Skill 的投影，不是 `AGENTS.md` 的内容。
+- **采用方式**：新项目直接复制为根 `AGENTS.md`；已有项目采用新版是可选动作，**不触发迁移、
+  不覆盖、不要求重写**；Skill 升级不要求已有项目同步重写。模板在新建项目、用户明确要求更新
+  协作规范或需要参考项目组织方式时使用。
+- **内容边界**：只写长期约定、工程规范、科研正确性要求、用户硬约束与项目事实。RLP 已管理的
+  规范（R 阶段、state schema、证据等级、指标公式）通过入口引用，不在 `AGENTS.md` 重复维护。
+- **无体积限制**：`AGENTS.md` 不设字节、行数、章节数或 Token 上限，也不设体量豁免；质量由
+  内容的必要性、正确性、清晰度与可执行性决定，再长也不产生违规或告警。历史
+  `agents_warn_bytes` / `agents_max_bytes` 配置保持可读，但不参与任何判定，无需迁移。
+- **受管块**：MRI 训练硬约束由 `scripts/mri_training.py sync-agents` 注入到根 `AGENTS.md`，
+  以 `<!-- BEGIN/END RLP MRI TRAINING -->` 标记，**手改即违规**。它是 Skill 的投影，
+  不是项目自撰的执行边界内容；注入幂等，且不破坏项目已有条款。
 - **模板不得命名为 `AGENTS.md`**：模板放 `templates/AGENTS.project.md`。
   叫 `AGENTS.md` 会被各 agent 运行时当作指令自动加载，等于给每个会话注入一份未填的项目契约。
 
@@ -76,7 +84,7 @@ python3 scripts/layout_guard.py selftest
 判定的十项：路径类型（13 类 kind）、route 是否登记、**XID 是否登记**（实验目录存在，或
 `research-state.json` 里有一条记录，二者之一即可）、`routes/<R>/docs/` 扁平、`docs/` 不得放
 路线文档、`results|logs|checkpoints` 只收裸 XID、`experiments/` 只放 README / manifest / config
-三类文件、软链接穿越、受保护入口（`dataset/` `store/` `.git/`，以及运行根之外的另一个控制根）、`AGENTS.md` 体量。
+三类文件、软链接穿越、受保护入口（`dataset/` `store/` `.git/`，以及运行根之外的另一个控制根）。
 
 **`experiments/` 目录本身就是实验身份。** 目录名是合法 XID 就说明这个实验存在。预注册、
 manifest、收据都不是登记条件（v3.0 已废弃）。

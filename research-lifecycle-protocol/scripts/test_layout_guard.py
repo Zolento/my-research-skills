@@ -20,8 +20,8 @@ fixture 钉住**，否则「已实现」仍然是自述。
 3. 登记来源：registry 两种真实形状（`name: "A"` 与 `name` 是标题、`path` 带斜杠）、
    v3.0 的 XID 身份来源（实验/结果目录或 canonical state；不再要求预注册 / manifest）。
 4. 例外策略：窄模式允许一层、不覆盖更深路径；`**/*.md` 这类宽模式必须被拒绝（退出码 4）。
-5. 审计：DI-1 / DI-3 / DI-4 / DI-8 / ROOT-3 / AGENTS-1 各至少一个 fixture；block 与
-   warn 分级；`--json` 可解析；有 block 时退出码 3。
+5. 审计：DI-1 / DI-3 / DI-4 / DI-8 / ROOT-3 各至少一个 fixture；block 与
+   warn 分级；`--json` 可解析；有 block 时退出码 3。`AGENTS.md` 再长也不构成违规。
 6. 环境：根不存在 → 4；双存储根 → 4；`--kind` 只用于 preflight。
 """
 
@@ -282,8 +282,9 @@ class AuditTests(GuardCase):
         (self.root / "research").mkdir()
         codes = self.codes()
         for code in ("DI-1", "DI-3", "DI-4", "DI-6", "DI-8", "ROOT-3", "ROOT-1",
-                     "AGENTS-1", "DI-5"):
+                     "DI-5"):
             self.assertIn(code, codes)
+        self.assertNotIn("AGENTS-1", codes)
 
     def test_warn_is_not_block(self) -> None:
         (self.root / ".unknown-hidden").mkdir()
@@ -292,50 +293,20 @@ class AuditTests(GuardCase):
         self.assertEqual(blocks, [])
         self.assertTrue(any(f["severity"] == guard.WARN for f in findings))
 
-    def test_agents_size_budget(self) -> None:
-        (self.root / "AGENTS.md").write_text("x" * 13000, encoding="utf-8")
-        severities = {f["code"]: f["severity"] for f in guard.audit(self.root)
-                      if f["code"] == "AGENTS-1"}
-        self.assertEqual(severities.get("AGENTS-1"), guard.WARN)
-        (self.root / "AGENTS.md").write_text("x" * 25000, encoding="utf-8")
-        severities = {f["code"]: f["severity"] for f in guard.audit(self.root)
-                      if f["code"] == "AGENTS-1"}
-        self.assertEqual(severities.get("AGENTS-1"), guard.BLOCK)
+    def test_long_agents_is_not_a_violation(self) -> None:
+        for size in (13000, 25000, 30000):
+            with self.subTest(size=size):
+                (self.root / "AGENTS.md").write_text("x" * size, encoding="utf-8")
+                self.assertEqual(
+                    [f for f in guard.audit(self.root) if f["code"] == "AGENTS-1"], [])
 
-    def test_policy_overrides_budget(self) -> None:
+    def test_historical_size_policy_keys_are_ignored(self) -> None:
         (self.control / "project/layout-policy.json").write_text(
-            json.dumps({"agents_max_bytes": 40000}), encoding="utf-8")
-        (self.root / "AGENTS.md").write_text("x" * 25000, encoding="utf-8")
-        severities = [f["severity"] for f in guard.audit(self.root)
-                      if f["code"] == "AGENTS-1"]
-        self.assertNotIn(guard.BLOCK, severities)
-
-
-class ManagedBlockTests(GuardCase):
-    """Skill 注入的受管块不计入项目自撰体量。"""
-
-    BLOCK = ("<!-- BEGIN RLP MRI TRAINING -->\n## MRI 硬约束\n" + "x" * 4000
-             + "\n<!-- END RLP MRI TRAINING -->\n")
-
-    def test_managed_block_is_excluded_from_budget(self) -> None:
-        (self.root / "AGENTS.md").write_text("# 边界\n" + self.BLOCK, encoding="utf-8")
-        blocks = [f for f in guard.audit(self.root) if f["code"] == "AGENTS-1"]
-        self.assertEqual(blocks, [], blocks)
-
-    def test_project_text_over_budget_still_blocks(self) -> None:
-        (self.root / "AGENTS.md").write_text("x" * 25000 + self.BLOCK, encoding="utf-8")
-        severities = [f["severity"] for f in guard.audit(self.root) if f["code"] == "AGENTS-1"]
-        self.assertIn(guard.BLOCK, severities)
-
-    def test_block_bytes_measurement(self) -> None:
-        measured = guard.managed_block_bytes(self.BLOCK.encode("utf-8"))
-        self.assertGreater(measured, 4000)
-        self.assertEqual(guard.managed_block_bytes(b"# plain\n"), 0)
-
-    def test_unterminated_block_is_not_exempted(self) -> None:
-        text = "x" * 25000 + "<!-- BEGIN RLP MRI TRAINING -->\n"
-        (self.root / "AGENTS.md").write_text(text, encoding="utf-8")
-        self.assertEqual(guard.managed_block_bytes(text.encode("utf-8")), 0)
+            json.dumps({"agents_max_bytes": 100, "agents_warn_bytes": 50}),
+            encoding="utf-8")
+        (self.root / "AGENTS.md").write_text("x" * 30000, encoding="utf-8")
+        self.assertEqual(
+            [f for f in guard.audit(self.root) if f["code"] == "AGENTS-1"], [])
 
 
 class CliTests(GuardCase):

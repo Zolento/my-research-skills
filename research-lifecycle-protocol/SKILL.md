@@ -339,6 +339,11 @@ failure memory、uncertainties、重要决策、重要理论与机制认识。
 
 `layout_guard.py` 检查路径类型、XID 与文档编号、覆盖冲突。**实验身份由目录或状态记录决定**，
 不需要预注册、清单文件或任何签发材料。已有实验代码、配置与结果目录按目录直接识别。
+它不限制 `AGENTS.md` 的体积。
+
+新建项目可复制 `templates/AGENTS.project.md` 为项目根 `AGENTS.md`，填写模板的项目配置节。
+已有项目采用新版是可选动作，不迁移、不覆盖、不要求重写。MRI 项目的受管训练段由
+`python3 scripts/mri_training.py sync-agents <project>` 注入，不手工维护第二份。
 
 一个项目只有一个控制根：新项目用 `.research-lifecycle-protocol/`，旧项目继续用
 `.research-idea-pipeline/`（可读可写，不迁移）。两者并存才报歧义。
