@@ -1129,35 +1129,34 @@ def derive_legacy_structures(
                     LEGACY_ORIGIN, True,
                     [f"claims:{claim_id}", "claims[].nearest_alternative"], missing),
             })
-            if True:
-                conflicting, unknown_predictions = _frozen_prediction_refs(view, experiment_id)
-                competitions.append({
-                    "id": LEGACY_COMPETITION_PREFIX + claim_id,
-                    "mechanisms": [mechanism_id, alternative_id],
-                    "shared_explanation": "claim 与其 canonical nearest_alternative 都能解释同一批观察",
-                    "conflicting_predictions": conflicting,
-                    "predictions": [],
-                    "discriminating_intervention": experiment_id,
-                    "status": "open",
-                    "conclusion": "",
-                    "decidable": None,
-                    "decision_impact": "unknown",
-                    "canonical_refs": {"claims": [claim_id], "experiments": [experiment_id],
-                                       **_empty_ref_tail()},
-                    "revision_ids": [],
-                    "stale": bool(stale) or bool(missing),
-                    "stale_reasons": stale,
-                    "missing_refs": missing,
-                    "has_distinguishing_power": False,
-                    "provenance": _projection(
-                        LEGACY_ORIGIN, True,
-                        [f"claims:{claim_id}", f"experiments:{experiment_id}"], unknown_predictions),
-                })
-                if unknown_predictions:
-                    diagnostics.append(Diagnostic(
-                        "CM10", f"competitions[{LEGACY_COMPETITION_PREFIX + claim_id}]",
-                        "历史竞争无法判定区分力："
-                        + "；".join(unknown_predictions)))
+            conflicting, unknown_predictions = _frozen_prediction_refs(view, experiment_id)
+            competitions.append({
+                "id": LEGACY_COMPETITION_PREFIX + claim_id,
+                "mechanisms": [mechanism_id, alternative_id],
+                "shared_explanation": "claim 与其 canonical nearest_alternative 都能解释同一批观察",
+                "conflicting_predictions": conflicting,
+                "predictions": [],
+                "discriminating_intervention": experiment_id,
+                "status": "open",
+                "conclusion": "",
+                "decidable": None,
+                "decision_impact": "unknown",
+                "canonical_refs": {"claims": [claim_id], "experiments": [experiment_id],
+                                   **_empty_ref_tail()},
+                "revision_ids": [],
+                "stale": bool(stale) or bool(missing),
+                "stale_reasons": stale,
+                "missing_refs": missing,
+                "has_distinguishing_power": False,
+                "provenance": _projection(
+                    LEGACY_ORIGIN, True,
+                    [f"claims:{claim_id}", f"experiments:{experiment_id}"], unknown_predictions),
+            })
+            if unknown_predictions:
+                diagnostics.append(Diagnostic(
+                    "CM10", f"competitions[{LEGACY_COMPETITION_PREFIX + claim_id}]",
+                    "历史竞争无法判定区分力："
+                    + "；".join(unknown_predictions)))
 
     for hypothesis in view.state.get("hypotheses", []) or []:
         if not isinstance(hypothesis, dict):
@@ -1168,9 +1167,9 @@ def derive_legacy_structures(
         refs = {key: [] for key in REF_KEYS}
         refs["hypotheses"] = [hypothesis_id]
         refs["assumptions"] = [ident for ident in _as_list(hypothesis.get("depends_on"))
-                               if view.contains("assumptions", ident)]
+                           if view.contains("assumptions", ident)]
         refs["literature"] = ([hypothesis["nearest_prior"]]
-                              if view.contains("literature", hypothesis.get("nearest_prior")) else [])
+                          if view.contains("literature", hypothesis.get("nearest_prior")) else [])
         stale, missing = _resolve_refs(view, refs, f"mechanisms[{hypothesis_id}]", diagnostics)
         level, reasons, _ = derive_support(view, refs)
         mechanisms.append({
@@ -1178,20 +1177,20 @@ def derive_legacy_structures(
             "statement": _text_or(hypothesis.get("statement")),
             "scope": _text_or(hypothesis.get("scientific_scope")),
             "structure": {
-                "core_variables": [],
-                "dependencies": [],
-                "necessary_conditions": refs["assumptions"],
-                "boundaries": [hypothesis.get("scientific_scope")]
-                              if _text_or(hypothesis.get("scientific_scope")) else [],
-                "invariants": [],
-                "counterexamples": [],
-                "pending_predictions": [],
-                "competes_with": [],
+            "core_variables": [],
+            "dependencies": [],
+            "necessary_conditions": refs["assumptions"],
+            "boundaries": [hypothesis.get("scientific_scope")]
+                          if _text_or(hypothesis.get("scientific_scope")) else [],
+            "invariants": [],
+            "counterexamples": [],
+            "pending_predictions": [],
+            "competes_with": [],
             },
             "support_level": level,
             "support_reasons": reasons,
             "status": "refuted" if level == "refuted" else (
-                "dormant" if hypothesis.get("status") in ("archived", "killed") else "active"),
+            "dormant" if hypothesis.get("status") in ("archived", "killed") else "active"),
             "stale": bool(stale) or bool(missing),
             "stale_reasons": stale,
             "missing_refs": missing,
@@ -1211,7 +1210,7 @@ def derive_legacy_structures(
         if not isinstance(experiment_id, str) or experiment_id in covered_experiments:
             continue
         unexpected = [item for item in _as_list(experiment.get("unexpected"))
-                      if isinstance(item, str) and item.strip()]
+                  if isinstance(item, str) and item.strip()]
         failed = experiment.get("status") == "failed"
         if not unexpected and not failed:
             continue
@@ -1219,10 +1218,10 @@ def derive_legacy_structures(
         refs = {key: [] for key in REF_KEYS}
         refs["experiments"] = [experiment_id]
         evidence = [ident for ident in _as_list(experiment.get("known_flaws"))
-                    if view.contains("failures", ident)]
+                if view.contains("failures", ident)]
         refs["failures"] = evidence
         refs["claims"] = [ident for ident in _as_list(experiment.get("claim_targeted"))
-                          if view.contains("claims", ident)]
+                      if view.contains("claims", ident)]
         stale, missing = _resolve_refs(view, refs, f"anomalies[{experiment_id}]", diagnostics)
         unknown: List[str] = []
         if not preregistered:
@@ -1243,7 +1242,7 @@ def derive_legacy_structures(
             "stale_reasons": stale,
             "missing_refs": missing,
             "provenance": _projection(LEGACY_ORIGIN, True, [f"experiments:{experiment_id}"],
-                                      missing + unknown),
+                                  missing + unknown),
         })
 
     boundaries.extend(_legacy_boundaries(view))
@@ -1315,7 +1314,7 @@ def _resolve_refs(
         if not view.contains(key, ident):
             missing.append(f"{key}:{ident}")
             diagnostics.append(Diagnostic("CM3", path,
-                                          f"引用的 canonical 对象不存在：{key}[{ident}]"))
+                                      f"引用的 canonical 对象不存在：{key}[{ident}]"))
             continue
         status, reason = view.validity_of(key, ident)
         if status in ("invalid", "stale", "pending"):
@@ -2527,7 +2526,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     try:
         if args.command == "build":
             # v2.1.0 storage gate: cognitive projections are derived writes — a
-            # legacy-only project must migrate before any projection is refreshed.
+            # v3.0：只有旧根的项目直接继续（零迁移）；两根并存才算真实歧义。
             try:
                 import rlp_paths as _rlp
             except ImportError:
@@ -2537,8 +2536,6 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 _report = _rlp.runtime_status(_project)
                 if _report["status"] == _rlp.RUNTIME_STATUS_AMBIGUOUS:
                     raise _rlp.AmbiguousStorageRoot(_report["reason"])
-                if _report["status"] == _rlp.RUNTIME_STATUS_MIGRATION_REQUIRED:
-                    raise _rlp.MigrationRequired(_report["reason"])
                 if _report["status"] == _rlp.RUNTIME_STATUS_INVALID:
                     raise _rlp.InvalidStorageRoot(_report["reason"])
                 # cooperative maintenance lock: derived projections are control-plane writes

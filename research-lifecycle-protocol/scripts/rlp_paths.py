@@ -41,6 +41,7 @@ import fcntl
 import json
 import os
 import pathlib
+import re
 import sys
 import time
 from dataclasses import dataclass
@@ -259,6 +260,30 @@ def maintenance_exclusive(project_root: pathlib.Path, *, owner: Dict[str, Any]):
 
 
 #: Stable status tokens for the storage matrix (§2.1 of the storage spec).
+# --------------------------------------------------------------------------- #
+# 实验编号：唯一的解析口径（experiment_run / layout_guard 共用）
+# --------------------------------------------------------------------------- #
+#: 现行写法：X + 数字。允许零填充（X040）与多位（X10000）。
+XID_RE = re.compile(r"^X(\d{1,5})$")
+#: 历史遗留写法：路线字母 + 数字（F040）。只读、可续用，不再生成。
+LEGACY_XID_RE = re.compile(r"^[A-WYZ](\d{2,5})$")   # 排除 X：那是现行前缀
+ROUTE_RE = re.compile(r"^[A-WYZ]$")   # X 留给实验编号，避免 results/X/
+
+
+def parse_xid(name: str):
+    """`X040` → ("X", 40)。不是实验编号则返回 None。数字相同即同一实验。"""
+    if not isinstance(name, str):
+        return None
+    match = XID_RE.match(name) or LEGACY_XID_RE.match(name)
+    return (int(match.group(1))) if match else None
+
+
+def same_xid(left: str, right: str) -> bool:
+    """数字等价：`X40` 与 `X040` 指同一个实验（名称各自保留）。"""
+    a, b = parse_xid(left), parse_xid(right)
+    return a is not None and b is not None and a == b
+
+
 RUNTIME_STATUS_READY = "READY"
 RUNTIME_STATUS_NEW_PROJECT = "NEW_PROJECT"
 RUNTIME_STATUS_MIGRATION_REQUIRED = "MIGRATION_REQUIRED"
@@ -304,7 +329,7 @@ def runtime_status(project_root: pathlib.Path) -> Dict[str, Any]:
     | 两根都不存在 | NEW_PROJECT | 初始化使用新根 |
     | 只有新根（有可识别内容） | READY | 正常加载与执行 |
     | 只有新根（空/不可识别） | INVALID_STORAGE_ROOT | 禁止静默修复或重建 |
-    | 只有旧根 | MIGRATION_REQUIRED | 暂停正式运行，先迁移 |
+    | 只有旧根 | MIGRATION_REQUIRED | **运行解析器直接用旧根**；该状态只喂给迁移工具 |
     | 两根同时存在 | AMBIGUOUS_STORAGE_ROOT | fail closed |
     """
     project = pathlib.Path(project_root).resolve()
@@ -329,31 +354,34 @@ def runtime_status(project_root: pathlib.Path) -> Dict[str, Any]:
     if legacy_exists:
         return {**base, "status": RUNTIME_STATUS_MIGRATION_REQUIRED,
                 "reason": f"{RUNTIME_STATUS_MIGRATION_REQUIRED}: only "
-                          f"{LEGACY_STORAGE_ROOT}/ exists; formal research runs are "
-                          "paused until the project migrates "
-                          "(scripts/migrate_project_root.py)"}
+                          f"{LEGACY_STORAGE_ROOT}/ exists; v3.0 起这是合法运行位置，"
+                          "运行解析器直接使用它；迁移是可选项，不是前置条件"}
     return {**base, "status": RUNTIME_STATUS_NEW_PROJECT, "reason": None}
 
 
 def resolve_runtime_root(project_root: pathlib.Path) -> StorageRoot:
-    """The ONLY runtime resolver: returns the new root or raises.
+    """The ONLY runtime resolver. v3.0: 旧根项目直接继续，不要求迁移。
 
-    Raises AmbiguousStorageRoot (both roots), MigrationRequired (legacy only) or
-    InvalidStorageRoot (new root without recognizable content). Normal research
-    execution must call this — never read or write the legacy root as runtime state.
-    No directory is created here.
+    - 只有新根 → 新根（current）
+    - 只有旧根 → **旧根**（legacy），零迁移
+    - 两根并存 → AmbiguousStorageRoot（真实歧义，不擅自选择）
+    - 新根不可识别 → InvalidStorageRoot（不静默重建）
+    - 都没有 → 新根路径（new），由调用方决定是否创建
+
+    No directory is created here: read-only callers must stay side-effect free.
     """
     report = runtime_status(project_root)
-    if report["status"] == RUNTIME_STATUS_AMBIGUOUS:
+    status = report["status"]
+    project = pathlib.Path(project_root).resolve()
+    if status == RUNTIME_STATUS_AMBIGUOUS:
         raise AmbiguousStorageRoot(report["reason"])
-    if report["status"] == RUNTIME_STATUS_MIGRATION_REQUIRED:
-        raise MigrationRequired(report["reason"])
-    if report["status"] == RUNTIME_STATUS_INVALID:
+    if status == RUNTIME_STATUS_INVALID:
         raise InvalidStorageRoot(report["reason"])
-    return StorageRoot(pathlib.Path(project_root).resolve(),
-                       pathlib.Path(project_root).resolve() / STORAGE_ROOT,
-                       "current" if report["status"] == RUNTIME_STATUS_READY else "new",
-                       False)
+    if status == RUNTIME_STATUS_MIGRATION_REQUIRED:
+        # 旧根是合法运行位置：升级 RLP 不需要迁移，也不需要重新 Bootstrap。
+        return StorageRoot(project, project / LEGACY_STORAGE_ROOT, "legacy", True)
+    return StorageRoot(project, project / STORAGE_ROOT,
+                       "current" if status == RUNTIME_STATUS_READY else "new", False)
 
 
 def inspect_legacy_root(project_root: pathlib.Path) -> Optional[StorageRoot]:
@@ -372,9 +400,8 @@ def inspect_legacy_root(project_root: pathlib.Path) -> Optional[StorageRoot]:
 def resolve_storage_root(project_root: pathlib.Path) -> StorageRoot:
     """Legacy-aware inspection resolver (migration / compat tools only).
 
-    Runtime code must use :func:`resolve_runtime_root`. This function keeps the
-    v2.0.x dual-root behaviour for read-only compatibility inspection and raises on
-    the ambiguous layout.
+    v3.0：运行代码用 :func:`resolve_runtime_root`（旧根也直接可用）。这个函数保留
+    双根检查的兼容语义，供迁移/审计工具使用；只有真实歧义才抛异常。
     """
     project = pathlib.Path(project_root).resolve()
     current = project / STORAGE_ROOT
@@ -505,8 +532,8 @@ def _cmd_resolve(args: argparse.Namespace) -> int:
         return EXIT_ENV
     print(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True))
     status = report["runtime_status"]
-    if status in (RUNTIME_STATUS_AMBIGUOUS, RUNTIME_STATUS_INVALID,
-                  RUNTIME_STATUS_MIGRATION_REQUIRED):
+    # 旧根是合法运行位置：只有真实歧义与不可识别的根才算布局失败。
+    if status in (RUNTIME_STATUS_AMBIGUOUS, RUNTIME_STATUS_INVALID):
         return EXIT_LAYOUT
     return EXIT_OK
 
@@ -514,12 +541,8 @@ def _cmd_resolve(args: argparse.Namespace) -> int:
 def _cmd_check(args: argparse.Namespace) -> int:
     report = inspect_project(pathlib.Path(args.project))
     status = report["runtime_status"]
-    if status in (RUNTIME_STATUS_AMBIGUOUS, RUNTIME_STATUS_INVALID,
-                  RUNTIME_STATUS_MIGRATION_REQUIRED):
+    if status in (RUNTIME_STATUS_AMBIGUOUS, RUNTIME_STATUS_INVALID):
         print(f"[FAIL] {status}: {report['runtime_reason']}", file=sys.stderr)
-        if status == RUNTIME_STATUS_MIGRATION_REQUIRED:
-            print("[hint] python3 scripts/migrate_project_root.py inspect "
-                  "--project <project>", file=sys.stderr)
         return EXIT_LAYOUT
     print(f"[ok] {SKILL_NAME}: storage={report['storage_kind']} "
           f"root={report['storage_root']} schema_namespace={SCHEMA_NAMESPACE} (frozen)")

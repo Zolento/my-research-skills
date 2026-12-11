@@ -2404,7 +2404,15 @@ def _insight_certification(
     # --- IC4 an R9.O receipt for the same experiment, with a supporting direction ---
     analysis = experiment_id and _r9o_receipt(view.get("experiments", experiment_id))
     if analysis is None:
-        missing.append("experiments[].outcome_analysis（R9.O 结果分析收据）")
+        # v3.0 删掉了 R9.O 收据生产者。历史收据仍然认；没有收据时，改用**当前**分析：
+        # 实验结果已经解释过（result + interpretation），且指向的预测判定成立（IC3 已查）。
+        entry = view.get("experiments", experiment_id) if experiment_id else None
+        def _filled(value: Any) -> bool:
+            return isinstance(value, str) and bool(value.strip())
+        current = isinstance(entry, dict) and _filled(entry.get("result")) \
+            and _filled(entry.get("interpretation"))
+        if not current:
+            missing.append("experiments[].outcome_analysis 或（result + interpretation）")
     else:
         outcome, tier, reason = analysis
         if outcome != "POSITIVE_EVIDENCE":
@@ -3633,7 +3641,13 @@ def selftest() -> int:
     no_receipt = json.loads(json.dumps(certified_state))
     no_receipt["experiments"][0]["outcome_analysis"] = None
     derived, _ = classify_insight(supported, no_receipt, audits)
-    check("without an R9.O receipt the card cannot be certified",
+    check("a historical receipt can be replaced by a current analysis",
+          derived == "evidence_supported_insight")
+
+    no_analysis = json.loads(json.dumps(no_receipt))
+    no_analysis["experiments"][0]["interpretation"] = ""
+    derived, _ = classify_insight(supported, no_analysis, audits)
+    check("with neither receipt nor analysis the card cannot be certified",
           derived != "evidence_supported_insight")
 
     negative_receipt = json.loads(json.dumps(certified_state))

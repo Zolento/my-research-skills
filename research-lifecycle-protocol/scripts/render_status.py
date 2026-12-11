@@ -172,10 +172,10 @@ def main(argv: List[str] | None = None) -> int:
         report = rlp.runtime_status(project)
         if report["status"] == rlp.RUNTIME_STATUS_AMBIGUOUS:
             raise rlp.AmbiguousStorageRoot(report["reason"])
-        if report["status"] == rlp.RUNTIME_STATUS_MIGRATION_REQUIRED:
-            raise rlp.MigrationRequired(report["reason"])
         if report["status"] == rlp.RUNTIME_STATUS_INVALID:
             raise rlp.InvalidStorageRoot(report["reason"])
+        if "--check" in list(argv or []):
+            return _main(argv)          # 只读：不取锁，也不创建锁目录
         with rlp.maintenance_guard(project):
             return _main(argv)
     except (rlp.AmbiguousStorageRoot, rlp.MigrationRequired,

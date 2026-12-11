@@ -156,7 +156,7 @@ Insight 的简洁方法；相比最简单的替代方案为何必要）、**Evid
 
 1. 核对 state、scheduler 与最新实验产物。记录尚未核实的差异。
    先做 operational reconciliation：A 类投影按需刷新；scheduler 过期则不得使用其
-   `next_actions`；终态实验缺 outcome 事务时检查三件套是否齐备。
+   `next_actions`；终态实验缺 outcome 分析时只提示，不阻塞。
 2. 读认知记忆 `cognition/context-brief.md`（默认路径，无需用户指定）：
    恢复机制、未解异常、未收口竞争、禁止重复方向与上一轮决策。
 3. 按当前 state 与尚未解决的不确定性选择下一个动作。

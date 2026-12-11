@@ -76,12 +76,14 @@
 
 ## 执行绑定要求（不注入项目 AGENTS 的机器规范）
 
-受管段写入人可读的硬约束。下列字段由 `experiment_execute.py` 的 `issue` / `run` 逐个核对，
-缺项或与领域 profile 相反时拒绝，不静默兜底。
+受管段写入人可读的硬约束。下列字段由 `mri_training.validate_report()` 在**写报告时**逐项核对，
+缺项或与领域 profile 相反时拒绝，不静默兜底。v3.0 起没有执行许可环节：训练可以直接启动，
+核对发生在报告与绑定配置之间，不在启动之前。
 
 1. **绑定配置**：至少一个绑定的 JSON 配置必须含 `mri_training` 对象。训练模式必须提供非空
-   `budget`、`learning_rate`、`optimizer`、`input`、`output`、`mask`、`normalization`、
-   `csm`、`checkpoint`、`report_ref`。单线圈项目在相应字段写明 `not_applicable` 并解释。
+   `compute`（实际算力条件：卡数/时长/迭代数）、`learning_rate`、`optimizer`、`input`、
+   `output`、`mask`、`normalization`、`csm`、`checkpoint`、`report_ref`。
+   历史配置写的 `budget` 仍可读，按 `compute` 处理。单线圈项目在相应字段写明 `not_applicable` 并解释。
    `report_ref` 指向已呈给用户的训练前报告记录。
    `csm` 是对象，`mode` 只取三个值：
    - `dataset_stored`（默认）：必须给出 `source`（真实存储来源，如数据集字段或文件）与
@@ -105,7 +107,7 @@
    文字，重复同步不改变文件内容。受管段与其 SHA 不一致时，`issue` / `run` 返回
    `MRI_TRAINING_AGENTS` 并拒绝执行。
 5. **执行门禁不变**：`execution_binding` 仍是唯一入口，绑定结果进入 receipt digest。
-   绑定后的配置字段被改动时 `run` 返回 `RECEIPT_CONTENT_MISMATCH`。
+   绑定后的配置字段被改动时，报告复核会报「报告内容与配置不一致」。
    不新增状态源、不新增 R 阶段、不新增报告流水线。
 
 ## 项目启动与申请

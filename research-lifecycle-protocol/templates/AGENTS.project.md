@@ -10,7 +10,7 @@ state schema、证据等级、指标口径、代码风格清单。那些内容�
 |---|---|---|
 | 执行边界 | **本文件** | 谁在什么时候、可以把什么写到哪个路径 |
 | 科研生命周期 | RLP Skill（`research-lifecycle-protocol`） | R0—R14、state、证据资格、审查与决策门禁 |
-| 具体实验 | 项目契约 + 预注册 + 冻结配置 | 数据划分、判据、预算、指标实现 |
+| 具体实验 | 项目契约 + 冻结配置（可选预注册） | 数据划分、判据、预算、指标实现 |
 | 目录合规 | RLP `scripts/layout_guard.py` | DI-1—DI-8 的机械判定（路径类型、登记、扁平、软链接） |
 
 **本文件不写**：R 阶段说明、state 字段、claim 状态枚举、攻击面清单、指标公式、PEP 8 细则。
@@ -24,9 +24,11 @@ state schema、证据等级、指标口径、代码风格清单。那些内容�
    区分安装版与开发版。只加载当前任务需要的 L0/L1、一个 Preset 与领域切片。
 3. 科研工作按 RLP 四个语义入口选择：`start-project` / `continue-research` / `explore` / `audit`。
    已有有效 state 只能 Resume，不得重新 Bootstrap。先用 **Skill 目录下**
-   `python3 scripts/rlp_paths.py resolve --project <项目根>` 判定存储。需迁移或根不明确时只读 `HOLD`。
-4. `.research-lifecycle-protocol/routes/<R>/research-state.json` 是科学事实的唯一机器源。
-   实验 issue/run、outcome 与 state 回写必须走 RLP 门禁。`STATUS.md` 由投影生成，不手改结论。
+   `python3 scripts/rlp_paths.py resolve --project <项目根>` 判定存储：旧根项目就地继续运行，
+   不需要迁移。只有双根并存或根不明确时只读 `HOLD`。
+4. `.research-lifecycle-protocol/routes/<R>/research-state.json` 是科学事实的唯一机器源
+   （旧项目是 `.research-idea-pipeline/`，地位相同）。
+   实验登记与运行、outcome 与 state 回写必须走 RLP 门禁。`STATUS.md` 由投影生成，不手改结论。
 5. **优先级**：用户当前指令 ＞ 已冻结实验协议 ＞ 本文件的布局与写入范围 ＞ RLP 默认布局。
    **RLP 的状态转换、证据资格与强制门禁不受上述顺序影响。布局可以让，门禁不能让。**
    遇到冲突时列明受影响操作并停下，不暗自选一种继续。
@@ -44,7 +46,7 @@ state schema、证据等级、指标口径、代码风格清单。那些内容�
 | 项目级资料 | `docs/refs/`、`docs/dev/`、`docs/latex/`、`docs/decisions/`，路线正式文档不进根 `docs/` |
 | 正式实验登记 | `experiments/<R>/<XID>-<slug>/`，只放 `README.md` / `manifest.json` / `config.yaml` |
 | 结果 / 日志 / 权重 | `results/<R>/<XID>/` / `logs/<R>/<XID>/` / `checkpoints/<R>/<XID>/`，按 run 隔离 |
-| 状态、历史、原始子代理件、scratch | `.research-lifecycle-protocol/` 内 RLP 规定位置，scratch 放 `runtime/` |
+| 状态、历史、原始子代理件、scratch | 控制根内 RLP 规定位置（新项目 `.research-lifecycle-protocol/`，旧项目 `.research-idea-pipeline/`），scratch 放 `runtime/` |
 
 `dataset/` 与 `store/` 只读。远程软链接不擅自覆盖、搬迁、清理。
 
@@ -63,8 +65,8 @@ python3 <skill>/scripts/layout_guard.py audit
 
 ## 3. 执行顺序与收尾
 
-- **开工**：`git status`。读现有 route state、冻结配置、数据与环境说明。新实验先走 RLP
-  issue/run，不先建 XID 目录。
+- **开工**：`git status`。读现有 route state、冻结配置、数据与环境说明。新实验先分配编号
+  （`experiment_run.py new`），不先手建 XID 目录。
 - **执行**：最小范围修改，复用项目统一算子、配置与评估口径。改动算子时核对 shape、dtype、
   device、复数与 FFT/伴随关系。测试代码与必要 smoke。未经授权不增加种子、算力或测试集调参。
 - **收尾**：核对 diff 与文件归属。保存实际配置、commit 与指标。按 RLP 门禁回写证据与 state，

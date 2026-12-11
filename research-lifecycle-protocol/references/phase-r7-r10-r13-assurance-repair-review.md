@@ -590,6 +590,6 @@ realized: component-delta
 
 For affected experiments, assign assurance attack IDs and target/severity/risk_type.
 R8 must trace every relevant attack to a real control, explicit scope limitation
-or owned unidentifiable factor. The [PEIG contract](phase-r9-r11-experiment-loop.md)
-checks design values rather than accepting a discriminating_test ID alone. This
+or owned unidentifiable factor, and must justify the design values behind a
+discriminating experiment rather than citing a `discriminating_test` ID alone. This
 handoff does not change the first-round R7 boundary or R10 disposition authority.

@@ -7,7 +7,7 @@
 缺 `STATUS.md` 的路线。**散文禁令已被证伪，路径合规必须有执行器。**
 
 本脚本只回答一个问题：**这个路径允许写入吗？** 它不判断科学有效性、不判断证据资格、
-不做沙箱隔离。科研门禁仍归 `state_check.py` / `experiment_execute.py` / `evidence_outcome.py`。
+不做沙箱隔离。科研规则仍归 `state_check.py` / `domain_profile.py` / `domain_guard.py`。
 
 四层分工（v2.4.0 起）
 
@@ -443,18 +443,25 @@ def allocate_doc(project: Path, route: str, slug: Any = None,
 def xid_registered(project: Path, control: Path, route: str, xid: str) -> Tuple[bool, str]:
     """实验身份以**目录或状态**为准，不以任何签发材料为准。
 
-    v3.0：预注册、manifest、receipt 都不再是登记条件。已有实验目录
-    （`experiments/<R>/<XID>*` 或 `results/<R>/<XID>`）或 canonical state 里的一条记录，
-    就足以证明这个实验存在。
+    v3.0：
+    - 精确匹配（`X1` 不会因为 `X10` 或 `X100` 存在而被当成已登记）。
+    - 允许 `XID-slug` 边界（`X73-zero-correction`、`X073_zero`）。
+    - 数字等价算同一实验（`X40` 与 `X040`），避免同一个数字被发放两次。
     """
+    numbering = rlp.parse_xid(xid)
+    if numbering is None:
+        return False, "编号格式非法"
+
+    def matches(name: str) -> bool:
+        if rlp.parse_xid(name.split("-")[0].split("_")[0]) == numbering:
+            return True
+        return rlp.same_xid(name.split("-")[0].split("_")[0], xid)
+
     for base in (project / "experiments" / route, project / "results" / route,
                  control / "routes" / route / "experiments"):
         if not base.is_dir():
             continue
-        if any(base.glob(f"{xid}*")):
-            return True, "directory"
-    for directory in (project / "experiments" / route).glob(f"{xid}-*"):
-        if directory.is_dir():
+        if any(entry.is_dir() and matches(entry.name) for entry in base.iterdir()):
             return True, "directory"
     state = control / "routes" / route / "research-state.json"
     if state.is_file():
@@ -463,7 +470,8 @@ def xid_registered(project: Path, control: Path, route: str, xid: str) -> Tuple[
         except (OSError, ValueError):
             return False, "state 不可读"
         for entry in payload.get("experiments", []) or []:
-            if isinstance(entry, dict) and str(entry.get("id", "")).split("-")[0] == xid:
+            ident = str(entry.get("id", "")) if isinstance(entry, dict) else ""
+            if ident and matches(ident):
                 return True, "state"
     return False, "未登记"
 
@@ -501,8 +509,7 @@ def classify(rel: str, project: Path, control: Path, policy: Dict[str, Any]) -> 
         return None, "根级新文件需要显式批准（AGENTS.md 的已批准路径）"
 
     if head == control_name:
-        if control_name == rlp.LEGACY_STORAGE_ROOT:
-            return None, "旧控制根只读；先运行 migrate_project_root.py"
+        # v3.0：旧根与现根都是合法控制面。升级 RLP 不需要迁移，也不再只读。
         return ("scratch" if "runtime" in parts[:3] else "control"), ""
 
     if head == ".github" and len(parts) > 2 and parts[1] in {"workflows", "ISSUE_TEMPLATE"}:
@@ -568,7 +575,11 @@ def classify(rel: str, project: Path, control: Path, policy: Dict[str, Any]) -> 
         raw_xid = parts[2]
         match = XID.match(raw_xid) or XID_SLUG.match(raw_xid)
         if not match:
-            return None, "必须使用已登记的 XID，例如 X021 或 X021-identifiability"
+            # 历史项目的字母编号（F040、F041-slug）：目录已经存在就直接认，
+            # 不要求用户为了合规去重命名历史结果。新编号仍只能是 X<n>。
+            legacy = rlp.parse_xid(raw_xid.split("-", 1)[0])
+            if legacy is None or not (project / head / route / raw_xid).is_dir():
+                return None, "必须使用已登记的 XID，例如 X73 或 X73-zero-correction"
         xid = raw_xid.split("-", 1)[0]
         ok, source = xid_registered(project, control, route, xid)
         if not ok:
@@ -759,8 +770,10 @@ def audit(project: Path) -> List[Dict[str, str]]:
             for xid_dir in sorted(p for p in route_dir.iterdir() if p.is_dir()):
                 name = xid_dir.name
                 if not (XID.match(name) or XID_SLUG.match(name)):
-                    add(BLOCK, "DI-5", f"{area}/{route}/{name}/", "目录名不是合法 XID")
-                    continue
+                    # 已存在的历史字母目录是合法历史资产，不判违规，也不要求改名。
+                    if rlp.parse_xid(name.split("-", 1)[0]) is None:
+                        add(BLOCK, "DI-5", f"{area}/{route}/{name}/", "目录名不是合法 XID")
+                        continue
                 xid = name.split("-", 1)[0]
                 if area in {"results", "logs", "checkpoints"} and "-" in name:
                     add(BLOCK, "DI-5", f"{area}/{route}/{name}/", f"{area}/ 只允许裸 XID")

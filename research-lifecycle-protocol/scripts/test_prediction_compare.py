@@ -1288,9 +1288,17 @@ class TestInsightCards(unittest.TestCase):
         self.assertTrue(any("experiment_id" in item
                             for item in reasons["certification"]["failures"]))
 
-    def test_certification_requires_an_r9o_receipt(self):
+    def test_a_historical_receipt_can_be_replaced_by_a_current_analysis(self):
+        """R9.O 收据的生产者已在 v3.0 删除：有 experience 的当前分析同样可以认证。"""
         card, state, audits = self._certified()
         state["experiments"][0]["outcome_analysis"] = None
+        derived, _ = pc.classify_insight(card, state, audits)
+        self.assertEqual(derived, "evidence_supported_insight")
+
+    def test_certification_requires_some_analysis_of_the_result(self):
+        card, state, audits = self._certified()
+        state["experiments"][0]["outcome_analysis"] = None
+        state["experiments"][0]["interpretation"] = ""
         derived, _ = pc.classify_insight(card, state, audits)
         self.assertNotEqual(derived, "evidence_supported_insight")
 
@@ -1416,6 +1424,7 @@ class TestInsightCards(unittest.TestCase):
         scenarios.append((card, state, audits))
         card, state, audits = self._certified()
         state["experiments"][0]["outcome_analysis"] = None
+        state["experiments"][0]["interpretation"] = ""
         scenarios.append((card, state, audits))
         for index, (candidate, scenario_state, scenario_audits) in enumerate(scenarios):
             derived, reasons = pc.classify_insight(candidate, scenario_state, scenario_audits)

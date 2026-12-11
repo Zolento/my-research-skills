@@ -1,21 +1,32 @@
 #!/usr/bin/env python3
-"""experiment_run.py — 实验编号、结果目录、运行元数据与日志。
+"""experiment_run.py — 实验编号、运行记录与结果目录的**可选**辅助工具。
 
-它**不是**许可检查器。任何实验都可以直接用项目自己的命令跑；这个脚本只帮助需要编号、
-结果路径、运行记录与日志汇总的项目把这几件事做整齐。
+它**不是**许可检查器，也不是科研执行的必经入口。项目原有命令可以直接跑：
+
+    python train.py --config configs/X73.yaml
+
+这个脚本只把三件事做整齐：新实验编号分配、已有实验定位、每次运行一条独立记录。
 
 设计边界：
 
-- 只阻止会损坏数据的事：覆盖已有运行目录、XID 与已有实验重名、目标命令无法启动。
+- 只阻止会损坏数据的事：覆盖已有运行目录、XID 与其他路线冲突、目标命令无法启动、
+  路径参数非法（`..`、绝对路径、分隔符）。
 - 不检查 receipt、预注册、EIG、证据事务、实验等级、GPU 时预算或重试次数。
 - 运行记录是「运行事实」，不是科学结论；科学结论写进 Research State。
 
+编号语义（v3.0）：
+
+- 实验编号一律 `X<n>`：`X1`、`X9`、`X40`、`X73`、`X10000`；保留历史零填充写法
+  （`X040`）但新编号默认不补零。
+- 路线（A/D/F）是**独立**编号空间，绝不出现在实验编号里。
+- 历史遗留的 `F040` 这类名字仍可读取与续用，但工具不再生成同类新名字。
+
 用法：
 
-    experiment_run.py new  --project . --route F --title "zero-correction sweep"
-    experiment_run.py run  F040 --project . --variant e03 -- python train.py --config c.yaml
-    experiment_run.py list --project . [--route F]
-    experiment_run.py mark F040 <run-id> --status stopped --note "手动停止，显存不足"
+    experiment_run.py new  --project . --route D --title "zero-correction sweep"
+    experiment_run.py run  X73 --project . --route D --variant F3 -- python train.py
+    experiment_run.py list --project . [--route D]
+    experiment_run.py mark X73 <run-id> --project . --route D --status stopped --note "..."
     experiment_run.py selftest
 """
 from __future__ import annotations
@@ -31,52 +42,102 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+import rlp_paths
 
 SCHEMA = "research-lifecycle-protocol/experiment-run@1"
-NEW_ROOT = ".research-lifecycle-protocol"
-LEGACY_ROOT = ".research-idea-pipeline"
 STATUSES = ("planned", "queued", "running", "completed", "failed", "stopped",
             "interrupted", "unknown")
-XID_RE = re.compile(r"^([A-Z])(\d{2,4})$")
+
+#: 编号口径与 layout_guard / rlp_paths 共用一份，避免多套正则各自漂移。
+XID_RE = rlp_paths.XID_RE
+LEGACY_XID_RE = rlp_paths.LEGACY_XID_RE
+ROUTE_RE = rlp_paths.ROUTE_RE      # 已排除 X：X 只用于实验编号
+RUN_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
 EXIT_OK = 0
 EXIT_PROBLEM = 3
 EXIT_ENV = 4
 
 
+class StorageError(RuntimeError):
+    """控制根不可用（歧义或损坏）。按环境错误处理，不抛裸异常。"""
+
+
 # ---------------------------------------------------------------------------
-# 路径：优先新控制根，旧根继续可用，不强制迁移
+# 编号
 # ---------------------------------------------------------------------------
 
-def control_root(project: Path) -> Path:
+def xid_number(name: str) -> Optional[int]:
+    """编号的数字部分。`X040` 与 `X40` 数字等价，但名称各自保留。"""
+    return rlp_paths.parse_xid(name)
+
+
+def is_experiment_id(name: str) -> bool:
+    return rlp_paths.parse_xid(name) is not None
+
+
+def _padded(names: Sequence[str]) -> bool:
+    """项目历史是否使用零填充（`X040`）。新编号沿用该书写习惯。"""
+    padded = [name for name in names if XID_RE.match(name)
+              and XID_RE.match(name).group(1).startswith("0")]
+    return bool(padded) and len(padded) * 2 >= len(names)
+
+
+def format_xid(number: int, padded: bool = False) -> str:
+    return f"X{number:03d}" if padded else f"X{number}"
+
+
+# ---------------------------------------------------------------------------
+# 路径：新旧控制根都直接用，不迁移
+# ---------------------------------------------------------------------------
+
+def control_root(project: Path, create: bool = False) -> Path:
+    """控制根：只有旧根就直接用旧根。**只读操作不得创建任何目录。**"""
     project = Path(project).expanduser().resolve()
-    new = project / NEW_ROOT
-    legacy = project / LEGACY_ROOT
-    if new.is_dir():
-        return new
-    if legacy.is_dir():
+    report = rlp_paths.runtime_status(project)
+    status = report["status"]
+    if status in (rlp_paths.RUNTIME_STATUS_AMBIGUOUS, rlp_paths.RUNTIME_STATUS_INVALID):
+        raise StorageError(str(report["reason"]))
+    if report["new_root_exists"]:
+        return Path(report["new_root"])
+    if report["legacy_root_exists"]:
         # 旧项目不因为升级 RLP 就被要求迁移：继续用旧根读写。
-        return legacy
-    new.mkdir(parents=True, exist_ok=True)
-    (new / "project").mkdir(exist_ok=True)
-    return new
+        return Path(report["legacy_root"])
+    if not create:
+        return Path(report["new_root"])
+    root = Path(report["new_root"])
+    (root / "project").mkdir(parents=True, exist_ok=True)
+    return root
 
 
-def route_root(project: Path, route: str) -> Path:
-    return control_root(project) / "routes" / route
+def route_root(project: Path, route: str, create: bool = False) -> Path:
+    return control_root(project, create=create) / "routes" / route
 
 
 def results_root(project: Path, route: str) -> Path:
-    """结果目录：项目已有 `results/<route>/` 就用它，否则放在项目根下新建。"""
+    """结果目录：`<project>/results/<route>`。
+
+    绝不回退到 `experiments/<route>/`（那是代码目录）。若 `results/<route>` 是符号链接
+    并指向项目外或代码目录，抛 StorageError，而不是把结果写到别处。
+    """
     project = Path(project).expanduser().resolve()
-    for base in (project / "results", project / "experiments"):
-        if (base / route).is_dir():
-            return base / route
     target = project / "results" / route
+    if target.is_symlink():
+        real = target.resolve()
+        if not str(real).startswith(str(project) + os.sep) or \
+                str(real).startswith(str(project / "experiments")):
+            raise StorageError(f"结果目录是符号链接且指向项目外或代码目录：{target} -> {real}")
     return target
+
+
+def experiments_root(project: Path, route: str) -> Path:
+    """实验代码目录。只读取，不写入运行结果。"""
+    return Path(project).expanduser().resolve() / "experiments" / route
 
 
 # ---------------------------------------------------------------------------
@@ -88,10 +149,24 @@ def _now() -> str:
 
 
 def _write_json(path: Path, value: Any) -> None:
+    """原子写：每次写入独立临时文件，同目录内 `os.replace`。
+
+    固定 `.tmp` 名字在并发下会让两个进程互相踩，这里用 `mkstemp` 生成唯一名字。
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+    fd, tmp_name = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(value, ensure_ascii=False, indent=2) + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_name, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
 
 
 def _read_json(path: Path) -> Any:
@@ -108,7 +183,10 @@ def _git(project: Path, *args: str) -> Optional[str]:
 
 
 def code_state(project: Path) -> Dict[str, Any]:
-    """代码版本：commit + dirty 摘要。**不要求先提交 Git。**"""
+    """代码版本：commit + dirty 摘要。**不要求先提交 Git。**
+
+    dirty 时保存 diff 摘要与文件名，便于事后追溯；不生成签发哈希，也不阻断调试。
+    """
     commit = _git(project, "rev-parse", "HEAD")
     if commit is None:
         return {"available": False, "reason": "not a git repository"}
@@ -121,6 +199,7 @@ def code_state(project: Path) -> Dict[str, Any]:
 
 
 def environment() -> Dict[str, Any]:
+    """环境元数据。只作记录，**不构成运行资格**。"""
     info: Dict[str, Any] = {"host": socket.gethostname(), "python": platform.python_version(),
                             "platform": platform.platform()}
     smi = shutil.which("nvidia-smi")
@@ -136,52 +215,140 @@ def environment() -> Dict[str, Any]:
     return info
 
 
-def gpu_hours(started: float, finished: float) -> float:
-    """记录实际耗时，供科研效率统计。**不参与任何资格判断。**"""
+def wall_time_hours(started: float, finished: float) -> float:
+    """墙钟时长（小时）。**不是 GPU hours**：CPU 命令、多卡、异步提交都会偏。"""
     return round(max(0.0, finished - started) / 3600.0, 3)
 
 
 # ---------------------------------------------------------------------------
-# 编号
+# 扫描与解析
 # ---------------------------------------------------------------------------
 
-def existing_experiments(project: Path, route: str) -> Dict[str, Path]:
-    """XID → 结果目录。以文件系统为唯一事实来源，不维护第二份登记表。"""
+def _scan(project: Path, route: str) -> Dict[str, Path]:
+    """一条路线上已存在的实验编号 → 路径。只扫实验身份相关路径。
+
+    文件也算已占用：一个名叫 `X1` 的普通文件不能既挡路又不被编号器看见。
+    """
     found: Dict[str, Path] = {}
-    for base in (results_root(project, route), Path(project) / "experiments" / route):
+    for base in (results_root(project, route), experiments_root(project, route),
+                 route_root(project, route) / "experiments"):
         if not base.is_dir():
             continue
         for entry in sorted(base.iterdir()):
-            if entry.is_dir() and XID_RE.match(entry.name):
-                found.setdefault(entry.name, entry)
-    state = route_root(project, route) / "research-state.json"
-    if state.is_file():
-        try:
-            for item in _read_json(state).get("experiments", []) or []:
-                xid = item.get("id")
-                if isinstance(xid, str) and XID_RE.match(xid):
-                    found.setdefault(xid, results_root(project, route) / xid)
-        except (OSError, ValueError):
-            pass
+            name = entry.name
+            candidate = name if is_experiment_id(name) else None
+            if candidate is None:
+                # XID-slug：`X73-zero-correction` / `X073-zero`
+                head = re.split(r"[-_]", name, maxsplit=1)[0]
+                candidate = head if is_experiment_id(head) else None
+            if candidate:
+                found.setdefault(candidate, entry)
     return found
 
 
+def routes_in(project: Path) -> List[str]:
+    project = Path(project).expanduser().resolve()
+    names = set()
+    for base in (project / "results", project / "experiments"):
+        if base.is_dir():
+            names |= {p.name for p in base.iterdir() if p.is_dir() and ROUTE_RE.match(p.name)}
+    control = control_root(project)
+    if (control / "routes").is_dir():
+        names |= {p.name for p in (control / "routes").iterdir()
+                  if p.is_dir() and ROUTE_RE.match(p.name)}
+    return sorted(names)
+
+
+def _state_experiments(project: Path, route: str) -> Dict[str, str]:
+    """Research State 里登记过的实验编号（含只有状态、没有结果目录的实验）。"""
+    found: Dict[str, str] = {}
+    state = route_root(project, route) / "research-state.json"
+    if not state.is_file():
+        return found
+    try:
+        payload = _read_json(state)
+    except (OSError, ValueError):
+        return found
+    for item in payload.get("experiments", []) or []:
+        xid = item.get("id") if isinstance(item, dict) else None
+        if isinstance(xid, str) and is_experiment_id(xid) and str(item.get("route") or route) == route:
+            found.setdefault(xid, "state")
+    return found
+
+
+def existing_experiments(project: Path, route: str) -> Dict[str, Path]:
+    """一条路线上所有已占用编号（目录 + 状态登记）。"""
+    found = _scan(project, route)
+    for xid in _state_experiments(project, route):
+        found.setdefault(xid, results_root(project, route) / xid)
+    return found
+
+
+def known_numbers(project: Path, route: Optional[str] = None) -> Dict[int, List[Tuple[str, str]]]:
+    """数字 → [(route, 实际名称)]。零填充不同名但数字相同的编号都算已占用。"""
+    used: Dict[int, List[Tuple[str, str]]] = {}
+    routes = [route] if route else routes_in(project)
+    for name in routes:
+        for xid in existing_experiments(project, name):
+            number = xid_number(xid)
+            if number is not None:
+                used.setdefault(number, []).append((name, xid))
+    return used
+
+
 def next_xid(project: Path, route: str) -> str:
-    """同一前缀内取 max+1。前缀沿用该路线已有实验的写法（旧项目是 X，新路线可以是路线字母）。"""
-    existing = existing_experiments(project, route)
-    prefixes = {XID_RE.match(name).group(1) for name in existing}
-    prefix = route if (not prefixes or route in prefixes) else sorted(prefixes)[0]
-    used = [int(XID_RE.match(name).group(2)) for name in existing
-            if XID_RE.match(name).group(1) == prefix]
+    """分配下一个 `X<n>`。数字已占用（含零填充写法）就跳过，绝不复用。"""
+    used = known_numbers(project, route)
     number = (max(used) + 1) if used else 1
-    if number > 9999:
-        raise SystemExit(f"[env] 路线 {route} 的 {prefix} 编号已用尽")
-    return f"{prefix}{number:03d}"
+    if number > 99999:
+        raise SystemExit(f"[env] 路线 {route} 的实验编号已用尽")
+    padded = _padded(list(existing_experiments(project, route)))
+    candidate = format_xid(number, padded)
+    while xid_number(candidate) in used:                     # 理论上不会发生，保证不复用
+        number += 1
+        candidate = format_xid(number, padded)
+    return candidate
 
 
-# ---------------------------------------------------------------------------
-# 记录
-# ---------------------------------------------------------------------------
+class XidError(RuntimeError):
+    """编号解析失败：未知编号或多路线同名。"""
+
+
+def resolve_xid(project: Path, xid: str, route: Optional[str] = None
+                ) -> Tuple[str, Path, str]:
+    """把 XID 解析成 (route, 实际目录, 历史实际名称)。
+
+    XID 首字母**不是**路线。用户显式给了 route 就用它；否则只在唯一归属时自动选择，
+    多路线同名就报歧义，绝不猜，也绝不新建 `Route X`。数字等价（`X40` = `X040`）
+    视为同一实验，直接定位到历史实际目录，不再另建一个。
+    """
+    if not is_experiment_id(xid):
+        raise XidError(f"编号必须形如 X73（历史 F040 仍可读写）：{xid!r}")
+    number = xid_number(xid)
+    matches: List[Tuple[str, Path, str]] = []
+    candidates = [route] if route else routes_in(project)
+    for name in candidates:
+        if not ROUTE_RE.match(name):
+            raise XidError(f"路线编号必须是单个大写字母：{name!r}")
+        found = existing_experiments(project, name)
+        if xid in found:
+            matches.append((name, found[xid], xid))
+            continue
+        same = sorted(entry for entry in found if xid_number(entry) == number)
+        if len(same) > 1:
+            raise XidError(f"路线 {name} 上有多个数字等价的编号：{'、'.join(same)}；"
+                           "先确认哪一个才是该实验")
+        if same:
+            matches.append((name, found[same[0]], same[0]))
+    if route and not matches:
+        raise XidError(f"路线 {route} 上没有实验 {xid}")
+    if not matches:
+        raise XidError(f"没有找到实验 {xid}；新建实验请用 `new`，不要用 `run`")
+    if len(matches) > 1:
+        where = "、".join(f"Route {name}" for name, _, _ in matches)
+        raise XidError(f"实验 {xid} 同时存在于 {where}；请用 --route 指定归属")
+    return matches[0]
+
 
 def experiment_file(project: Path, route: str, xid: str) -> Path:
     return results_root(project, route) / xid / "experiment.json"
@@ -197,62 +364,114 @@ def load_experiment(project: Path, route: str, xid: str) -> Optional[Dict[str, A
         return None
 
 
-def cmd_new(args: argparse.Namespace) -> int:
-    project = Path(args.project).expanduser().resolve()
-    route = args.route
-    if not re.fullmatch(r"[A-Z]", route):
+# ---------------------------------------------------------------------------
+# 命令
+# ---------------------------------------------------------------------------
+
+def _require_route(route: str) -> Optional[int]:
+    if not ROUTE_RE.match(route or ""):
         print(f"[env] 路线编号必须是单个大写字母：{route!r}", file=sys.stderr)
         return EXIT_ENV
-    xid = args.xid or next_xid(project, route)
-    if not XID_RE.match(xid):
-        print(f"[env] XID 必须形如 F040：{xid!r}", file=sys.stderr)
+    return None
+
+
+def cmd_new(args: argparse.Namespace) -> int:
+    project = Path(args.project).expanduser().resolve()
+    if _require_route(args.route) is not None:
         return EXIT_ENV
-    directory = results_root(project, route) / xid
-    if directory.exists() and not args.reuse:
-        print(f"[block] {directory} 已存在：不覆盖已有实验。换一个 XID，或用 --reuse 追加配置。",
+    existing = existing_experiments(project, args.route)
+    series = sorted(existing, key=lambda name: (xid_number(name) or 0, name))
+    xid = args.xid or next_xid(project, args.route)
+    if not is_experiment_id(xid):
+        print(f"[env] 编号必须形如 X73（历史 F040 仍可读写）：{xid!r}", file=sys.stderr)
+        return EXIT_ENV
+    number = xid_number(xid)
+    if LEGACY_XID_RE.match(xid) and not (results_root(project, args.route) / xid).exists():
+        print(f"[env] {xid} 是历史字母编号：只能续用已存在的实验，新编号必须是 X<n>",
               file=sys.stderr)
-        return EXIT_PROBLEM
-    directory.mkdir(parents=True, exist_ok=True)
-    record = load_experiment(project, route, xid) or {
-        "_schema": SCHEMA, "id": xid, "route": route, "title": args.title or "",
-        "created_at": _now(), "variants": [], "runs": [],
+        return EXIT_ENV
+    clash = [entry for entry in known_numbers(project, args.route).get(number, [])
+             if entry[0] == args.route and entry[1] != xid]
+    if clash:
+        print(f"[env] 数字 {number} 已被 {clash[0][1]} 占用（零填充等价）：换一个编号",
+              file=sys.stderr)
+        return EXIT_ENV
+    # 编号分配与目录创建之间可能被别的进程插队：冲突就重新扫描并再分配，
+    # 不用分布式服务，也不设次数上限式的“配额”，只是保证编号唯一。
+    directory = results_root(project, args.route) / xid
+    if args.xid:
+        try:
+            directory.mkdir(parents=True, exist_ok=args.reuse)
+        except FileExistsError:
+            print(f"[block] {directory} 已存在：不覆盖已有实验。换一个编号，或用 --reuse 追加。",
+                  file=sys.stderr)
+            return EXIT_PROBLEM
+        except (OSError, StorageError) as exc:
+            print(f"[env] 无法创建结果目录：{exc}", file=sys.stderr)
+            return EXIT_ENV
+    else:
+        for _attempt in range(100):
+            try:
+                directory.mkdir(parents=True, exist_ok=False)
+                break
+            except FileExistsError:
+                xid = next_xid(project, args.route)
+                directory = results_root(project, args.route) / xid
+            except (OSError, StorageError) as exc:
+                print(f"[env] 无法创建结果目录：{exc}", file=sys.stderr)
+                return EXIT_ENV
+        else:
+            print("[env] 编号一直被别人抢走；重试一次即可（不是配额限制）", file=sys.stderr)
+            return EXIT_ENV
+    record = load_experiment(project, args.route, xid) or {
+        "_schema": SCHEMA, "id": xid, "route": args.route,
+        "created_at": _now(), "title": "", "notes": [],
     }
     if args.title:
         record["title"] = args.title
-    if args.variant and args.variant not in record["variants"]:
-        record["variants"].append(args.variant)
-    _write_json(experiment_file(project, route, xid), record)
-    known = sorted(existing_experiments(project, route))
-    payload = {"xid": xid, "route": route, "directory": str(directory),
-               "experiment": str(experiment_file(project, route, xid)),
-               "existing_series": known,
-               "reuse_hint": ("如果这次只是变体、重试、换机器、补诊断或扩数据集，"
-                              f"用 `run {known[-1]} --variant <子实验>` 更符合实验身份语义"
-                              if known else "")}
+    _write_json(experiment_file(project, args.route, xid), record)
+
+    hint = ""
+    if series:
+        hint = ("这次如果只是变体、重试、换机器、补诊断或扩数据集，"
+                f"用 `run {series[-1]} --route {args.route} --variant <子实验>` 更符合实验身份语义")
+    payload = {"xid": xid, "route": args.route, "directory": str(directory),
+               "experiment": str(experiment_file(project, args.route, xid)),
+               "existing_series": series, "reuse_hint": hint}
     if args.json:
         print(json.dumps(payload, ensure_ascii=False))
     else:
-        print(f"{xid}  {directory}")
-        if known and payload["reuse_hint"]:
-            print("提示：" + payload["reuse_hint"])
+        print(f"{xid}  Route {args.route}  {directory}")
+        if hint:
+            print("提示：" + hint)
     return EXIT_OK
 
 
 def _run_id() -> str:
-    return time.strftime("%Y%m%dT%H%M%S", time.localtime()) + "-" + secrets.token_hex(2)
+    return time.strftime("%Y%m%dT%H%M%S", time.localtime()) + "-" + secrets.token_hex(4)
+
+
+def _check_run_id(run_id: str) -> bool:
+    return bool(RUN_ID_RE.match(run_id)) and run_id not in (".", "..")
 
 
 def cmd_run(args: argparse.Namespace) -> int:
     project = Path(args.project).expanduser().resolve()
-    xid = args.xid
-    route = args.route or xid[0]
-    directory = results_root(project, route) / xid
-    directory.mkdir(parents=True, exist_ok=True)
-    runs_dir = directory / "runs"
-    run_id = args.run_id or _run_id()
-    run_dir = runs_dir / run_id
     try:
-        run_dir.mkdir(parents=True, exist_ok=False)
+        route, directory, stored = resolve_xid(project, args.xid, args.route)
+    except XidError as exc:
+        print(f"[env] {exc}", file=sys.stderr)
+        return EXIT_ENV
+    xid = stored
+    run_id = args.run_id or _run_id()
+    if not _check_run_id(run_id):
+        print(f"[env] Run ID 只能包含字母、数字、点、下划线、短横线：{run_id!r}", file=sys.stderr)
+        return EXIT_ENV
+    runs_dir = directory / "runs"
+    run_dir = runs_dir / run_id
+    runs_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        run_dir.mkdir(exist_ok=False)
     except FileExistsError:
         print(f"[block] 运行目录已存在：{run_dir}", file=sys.stderr)
         return EXIT_PROBLEM
@@ -267,16 +486,13 @@ def cmd_run(args: argparse.Namespace) -> int:
         "checkpoint": {"from": args.resume_from} if args.resume_from else None,
         "logs": {"run": str(run_dir / "run.log")},
         "result_dir": str(run_dir), "notes": [],
+        "pid": None, "host": socket.gethostname(),
     }
     _write_json(run_dir / "run.json", record)
-    experiment = load_experiment(project, route, xid)
-    if experiment is None:
-        experiment = {"_schema": SCHEMA, "id": xid, "route": route, "title": "",
-                      "created_at": _now(), "variants": [], "runs": []}
-        _write_json(experiment_file(project, route, xid), experiment)
-    experiment.setdefault("runs", []).append({"run_id": run_id, "variant": record["variant"],
-                                              "status": record["status"]})
-    _write_json(experiment_file(project, route, xid), experiment)
+    if not (directory / "experiment.json").is_file():
+        _write_json(directory / "experiment.json", {
+            "_schema": SCHEMA, "id": xid, "route": route, "title": "",
+            "created_at": _now(), "notes": []})
 
     if not command:
         print(f"{xid} {run_id}  planned  {run_dir}")
@@ -288,9 +504,12 @@ def cmd_run(args: argparse.Namespace) -> int:
         with log_path.open("w", encoding="utf-8") as log:
             log.write(f"# {_now()} {socket.gethostname()} :: {' '.join(command)}\n")
             log.flush()
-            proc = subprocess.run(command, cwd=args.cwd or str(project), stdout=log,
-                                  stderr=subprocess.STDOUT)
-        status, exit_code = ("completed" if proc.returncode == 0 else "failed"), proc.returncode
+            child = subprocess.Popen(command, cwd=args.cwd or str(project), stdout=log,
+                                     stderr=subprocess.STDOUT)
+            record["pid"] = child.pid
+            _write_json(run_dir / "run.json", record)
+            returncode = child.wait()
+        status, exit_code = ("completed" if returncode == 0 else "failed"), returncode
     except FileNotFoundError as exc:
         status, exit_code = "failed", None
         log_path.write_text(f"# launch failed: {exc}\n", encoding="utf-8")
@@ -304,41 +523,88 @@ def cmd_run(args: argparse.Namespace) -> int:
     finished = time.time()
     record.update({"status": status, "exit_code": exit_code, "finished_at": _now(),
                    "duration_seconds": round(finished - started, 1),
-                   "gpu_hours": gpu_hours(started, finished)})
+                   "wall_time_hours": wall_time_hours(started, finished)})
+    # 运行期间可能有人 `mark` 过这次运行：以磁盘上的记录为准合并，不能把它覆盖掉。
+    try:
+        on_disk = _read_json(run_dir / "run.json")
+    except (OSError, ValueError):
+        on_disk = {}
+    if on_disk.get("updated_at") or on_disk.get("notes"):
+        manual = on_disk.get("status")
+        known = [note for note in on_disk.get("notes") or [] if note not in record["notes"]]
+        record["notes"] = list(record["notes"]) + known
+        if manual in ("stopped", "interrupted", "failed") and manual != status:
+            record["status"] = manual
+            record["notes"].append(f"进程结束时检测到人工状态 {manual}，按人工记录保留")
     _write_json(run_dir / "run.json", record)
-    for item in experiment.get("runs", []):
-        if item.get("run_id") == run_id:
-            item["status"] = status
-    _write_json(experiment_file(project, route, xid), experiment)
     print(f"{xid} {run_id}  {status}  {run_dir}")
     return EXIT_OK if status == "completed" else EXIT_PROBLEM
 
 
+def _process_alive(pid: Any, host: Any) -> Optional[bool]:
+    """本机上进程是否还在。跨机或信息不足时返回 None（= 无法确定）。"""
+    if not isinstance(pid, int) or pid <= 0:
+        return None
+    if host and host != socket.gethostname():
+        return None
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return None
+    return True
+
+
+def _runs_of(directory: Path) -> List[Dict[str, Any]]:
+    runs: List[Dict[str, Any]] = []
+    runs_dir = directory / "runs"
+    if not runs_dir.is_dir():
+        return runs
+    for run_dir in sorted(runs_dir.iterdir()):
+        record = run_dir / "run.json"
+        if not record.is_file():
+            runs.append({"run_id": run_dir.name, "variant": "", "status": "unknown",
+                         "command": "", "duration_seconds": None, "wall_time_hours": None,
+                         "note": "目录存在但缺少 run.json（启动中断）"})
+            continue
+        try:
+            value = _read_json(record)
+        except (OSError, ValueError):
+            runs.append({"run_id": run_dir.name, "variant": "", "status": "unknown",
+                         "command": "", "duration_seconds": None, "wall_time_hours": None,
+                         "note": "run.json 不可读"})
+            continue
+        if not isinstance(value, dict):
+            continue
+        status = value.get("status") or "unknown"
+        note = ""
+        if status == "running":
+            alive = _process_alive(value.get("pid"), value.get("host"))
+            if alive is False:
+                status, note = "unknown", "进程已不在，终态未知（可用 mark 补记）"
+        runs.append({"run_id": value.get("run_id") or run_dir.name,
+                     "variant": value.get("variant") or "",
+                     "status": status,
+                     "command": " ".join(value.get("command") or []),
+                     "duration_seconds": value.get("duration_seconds"),
+                     "wall_time_hours": value.get("wall_time_hours"),
+                     "note": note})
+    return runs
+
+
 def cmd_list(args: argparse.Namespace) -> int:
     project = Path(args.project).expanduser().resolve()
-    routes = [args.route] if args.route else sorted(
-        {p.name for p in (control_root(project) / "routes").glob("*") if p.is_dir()} |
-        {p.name for p in (Path(project) / "results").glob("*") if p.is_dir()})
+    if args.route is not None and _require_route(args.route) is not None:
+        return EXIT_ENV
+    routes = [args.route] if args.route else routes_in(project)
     rows: List[Dict[str, Any]] = []
     for route in routes:
         for xid, directory in sorted(existing_experiments(project, route).items()):
             experiment = load_experiment(project, route, xid) or {}
-            runs = []
-            runs_dir = directory / "runs"
-            if runs_dir.is_dir():
-                for run_dir in sorted(runs_dir.iterdir()):
-                    record = run_dir / "run.json"
-                    if not record.is_file():
-                        continue
-                    try:
-                        value = _read_json(record)
-                    except ValueError:
-                        continue
-                    runs.append({"run_id": value.get("run_id", run_dir.name),
-                                 "variant": value.get("variant", ""),
-                                 "status": value.get("status", "unknown"),
-                                 "command": " ".join(value.get("command") or []),
-                                 "gpu_hours": value.get("gpu_hours")})
+            runs = _runs_of(directory)
             subs: Dict[str, List[Dict[str, Any]]] = {}
             for run in runs:
                 subs.setdefault(run["variant"] or "-", []).append(run)
@@ -355,87 +621,107 @@ def cmd_list(args: argparse.Namespace) -> int:
         print("没有实验记录")
         return EXIT_OK
     for row in rows:
-        print(f"{row['xid']}  {row['title'] or '(无标题)'}  {row['directory']}")
+        print(f"{row['xid']}  Route {row['route']}  {row['title'] or '(无标题)'}")
         for sub in row["sub_experiments"]:
             print(f"    子实验 {sub['sub']:<10s} 运行 {sub['runs']} 次  {'/'.join(sub['status'])}")
         for run in row["runs"]:
-            print(f"    {run['run_id']}  {run['status']:11s} {run['variant']:8s} {run['command'][:60]}")
+            extra = f"  ({run['note']})" if run.get("note") else ""
+            print(f"    {run['run_id']}  {str(run['status']):11s} "
+                  f"{str(run['variant']):8s} {run['command'][:60]}{extra}")
     return EXIT_OK
 
 
 def cmd_mark(args: argparse.Namespace) -> int:
     project = Path(args.project).expanduser().resolve()
-    xid, route = args.xid, args.route or args.xid[0]
-    run_dir = results_root(project, route) / xid / "runs" / args.run_id
-    record_path = run_dir / "run.json"
+    if args.status not in STATUSES:
+        print(f"[env] 状态必须是 {', '.join(STATUSES)}", file=sys.stderr)
+        return EXIT_ENV
+    try:
+        route, directory, stored = resolve_xid(project, args.xid, args.route)
+    except XidError as exc:
+        print(f"[env] {exc}", file=sys.stderr)
+        return EXIT_ENV
+    if not _check_run_id(args.run_id):
+        print(f"[env] Run ID 非法：{args.run_id!r}", file=sys.stderr)
+        return EXIT_ENV
+    record_path = directory / "runs" / args.run_id / "run.json"
     if not record_path.is_file():
         print(f"[env] 没有这次运行：{record_path}", file=sys.stderr)
         return EXIT_ENV
     record = _read_json(record_path)
-    if args.status not in STATUSES:
-        print(f"[env] 状态必须是 {', '.join(STATUSES)}", file=sys.stderr)
+    if args.status in ("completed", "failed") and not record.get("command"):
+        print(f"[env] 这次运行没有命令，从未真正启动，不能标记为 {args.status}；"
+              "请用 planned / stopped / interrupted / unknown", file=sys.stderr)
         return EXIT_ENV
     record["status"] = args.status
     if args.note:
         record.setdefault("notes", []).append(args.note)
     record["updated_at"] = _now()
     _write_json(record_path, record)
-    print(f"{xid} {args.run_id} -> {args.status}")
+    print(f"{stored} {args.run_id} -> {args.status}")
     return EXIT_OK
 
 
 # ---------------------------------------------------------------------------
-# 自检：无外部依赖，验证记录语义与防覆盖
+# 自检
 # ---------------------------------------------------------------------------
 
 def selftest() -> int:
-    import tempfile
-    checks: List[tuple] = []
+    checks: List[Tuple[str, bool]] = []
     with tempfile.TemporaryDirectory() as tmp:
         project = Path(tmp) / "proj"
         project.mkdir()
-        (project / "results" / "F").mkdir(parents=True)
-        (project / "results" / "F" / "F003").mkdir()
-        checks.append(("已存在的数字不重复发放", next_xid(project, "F") == "F004"))
-        rc = cmd_new(argparse.Namespace(project=str(project), route="F", title="t",
-                                        xid=None, variant=None, reuse=False, json=True))
-        checks.append(("新建实验返回 0", rc == EXIT_OK))
-        checks.append(("实验记录落在结果目录",
-                       (project / "results" / "F" / "F004" / "experiment.json").is_file()))
-        rc = cmd_new(argparse.Namespace(project=str(project), route="F", title="dup",
-                                        xid="F003", variant=None, reuse=False, json=True))
-        checks.append(("同名 XID 被拒绝而不是覆盖", rc == EXIT_PROBLEM))
-        rc = cmd_run(argparse.Namespace(project=str(project), xid="F004", route=None,
-                                        run_id="r1", variant="e01", seed=1, config=None,
+        (project / "results" / "D").mkdir(parents=True)
+
+        checks.append(("新项目分配 X1 而不是 F001",
+                       next_xid(project, "D") == "X1"))
+        checks.append(("X040 与 X40 数字等价",
+                       xid_number("X040") == 40 == xid_number("X40")))
+        (project / "results" / "D" / "X40").mkdir()
+        checks.append(("已占用的数字 40 不再发放（含零填充写法）",
+                       xid_number(next_xid(project, "D")) == 41))
+
+        rc = cmd_new(argparse.Namespace(project=str(project), route="D", title="t",
+                                        xid=None, reuse=False, json=True))
+        checks.append(("new 返回 0", rc == EXIT_OK))
+        checks.append(("编号是 X 前缀",
+                       (project / "results" / "D" / "X41" / "experiment.json").is_file()))
+
+        rc = cmd_run(argparse.Namespace(project=str(project), xid="X41", route="D",
+                                        run_id="r1", variant="F3", seed=1, config=None,
                                         resume_from=None, cwd=None, json=True,
                                         command=[sys.executable, "-c", "print('ok')"]))
-        run_dir = project / "results" / "F" / "F004" / "runs" / "r1"
+        run_dir = project / "results" / "D" / "X41" / "runs" / "r1"
         checks.append(("运行成功记为 completed", rc == EXIT_OK))
-        checks.append(("运行记录带状态与退出码",
-                       _read_json(run_dir / "run.json")["status"] == "completed"))
+        checks.append(("运行记录带墙钟时长",
+                       _read_json(run_dir / "run.json")["status"] == "completed"
+                       and "wall_time_hours" in _read_json(run_dir / "run.json")))
         checks.append(("日志写入 run.log", (run_dir / "run.log").is_file()))
-        rc = cmd_run(argparse.Namespace(project=str(project), xid="F004", route=None,
-                                        run_id="r2", variant="e01", seed=1, config=None,
-                                        resume_from=None, cwd=None, json=True,
-                                        command=[sys.executable, "-c", "raise SystemExit(7)"]))
-        checks.append(("失败运行记为 failed 且保留目录",
-                       rc == EXIT_PROBLEM and (run_dir.parent / "r2" / "run.json").is_file()))
-        rc = cmd_run(argparse.Namespace(project=str(project), xid="F004", route=None,
-                                        run_id="r2", variant="e01", seed=None, config=None,
+
+        rc = cmd_run(argparse.Namespace(project=str(project), xid="X999", route="D",
+                                        run_id="r9", variant="F3", seed=None, config=None,
                                         resume_from=None, cwd=None, json=True,
                                         command=[sys.executable, "-c", "print(1)"]))
-        checks.append(("重复 run id 被拒绝，不覆盖旧记录", rc == EXIT_PROBLEM))
-        rc = cmd_run(argparse.Namespace(project=str(project), xid="F004", route=None,
-                                        run_id="r3", variant="e02", seed=None, config=None,
-                                        resume_from="F002/runs/x/model.pt", cwd=None,
-                                        json=True, command=[]))
-        record = _read_json(project / "results" / "F" / "F004" / "runs" / "r3" / "run.json")
-        checks.append(("预登记运行记 planned", record["status"] == "planned"))
-        checks.append(("checkpoint 来源被记录",
-                       record["checkpoint"] == {"from": "F002/runs/x/model.pt"}))
-        checks.append(("缺命令也能记录，后面再填", rc == EXIT_OK))
-        listing = cmd_list(argparse.Namespace(project=str(project), route="F", json=True))
-        checks.append(("list 返回 0", listing == EXIT_OK))
+        checks.append(("未知编号不会被 run 静默创建", rc == EXIT_ENV))
+        checks.append(("也不产生 Route X",
+                       not (project / "results" / "X").exists()))
+
+        rc = cmd_mark(argparse.Namespace(project=str(project), xid="X41", route=None,
+                                         run_id="r1", status="stopped", note="occlum"))
+        checks.append(("mark 自动解析到 Route D", rc == EXIT_OK))
+
+        (project / "results" / "F" / "X41").mkdir(parents=True)
+        rc = cmd_run(argparse.Namespace(project=str(project), xid="X41", route=None,
+                                        run_id="r2", variant="", seed=None, config=None,
+                                        resume_from=None, cwd=None, json=True, command=[]))
+        checks.append(("多路线同名编号报歧义而不是乱选", rc == EXIT_ENV))
+
+        rc = cmd_run(argparse.Namespace(project=str(project), xid="X41", route="D",
+                                        run_id="../escape", variant="", seed=None,
+                                        config=None, resume_from=None, cwd=None, json=True,
+                                        command=[]))
+        checks.append(("带分隔符的 Run ID 被拒绝", rc == EXIT_ENV))
+
     failures = [name for name, ok in checks if not ok]
     for name, ok in checks:
         print(("ok   " if ok else "FAIL ") + name)
@@ -444,25 +730,24 @@ def selftest() -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="实验编号、结果目录、运行元数据与日志")
+    parser = argparse.ArgumentParser(description="实验编号、运行记录与结果目录（可选辅助）")
     sub = parser.add_subparsers(dest="command_name", required=True)
 
-    new = sub.add_parser("new", help="分配 XID 并准备结果目录")
+    new = sub.add_parser("new", help="分配 X<n> 并准备比较目录（真正的新实验系列才用）")
     new.add_argument("--project", default=".")
     new.add_argument("--route", required=True)
     new.add_argument("--title", default="")
-    new.add_argument("--xid", default=None, help="显式指定 XID（已存在则拒绝）")
-    new.add_argument("--variant", default=None)
-    new.add_argument("--reuse", action="store_true", help="允许向已有目录追加变体")
+    new.add_argument("--xid", default=None, help="显式指定 XID")
+    new.add_argument("--reuse", action="store_true", help="允许向已有目录追加")
     new.add_argument("--json", action="store_true")
     new.set_defaults(func=cmd_new)
 
-    run = sub.add_parser("run", help="记录并启动一次运行")
+    run = sub.add_parser("run", help="为已有实验记录并启动一次运行")
     run.add_argument("xid")
     run.add_argument("--project", default=".")
-    run.add_argument("--route", default=None)
+    run.add_argument("--route", default=None, help="XID 在多路线同名时必填")
     run.add_argument("--run-id", default=None)
-    run.add_argument("--variant", default="")
+    run.add_argument("--variant", default="", help="子实验名（F0、F3、T1…）")
     run.add_argument("--seed", type=int, default=None)
     run.add_argument("--config", action="append", default=[])
     run.add_argument("--resume-from", default=None)
@@ -472,7 +757,7 @@ def build_parser() -> argparse.ArgumentParser:
                      help="留空只登记；真实命令写在 `--` 之后")
     run.set_defaults(func=cmd_run)
 
-    listing = sub.add_parser("list", help="列出实验与运行")
+    listing = sub.add_parser("list", help="按实验系列汇总运行")
     listing.add_argument("--project", default=".")
     listing.add_argument("--route", default=None)
     listing.add_argument("--json", action="store_true")
@@ -483,26 +768,28 @@ def build_parser() -> argparse.ArgumentParser:
     mark.add_argument("run_id")
     mark.add_argument("--project", default=".")
     mark.add_argument("--route", default=None)
-    mark.add_argument("--status", required=True, choices=STATUSES)
+    mark.add_argument("--status", required=True)
     mark.add_argument("--note", default=None)
     mark.set_defaults(func=cmd_mark)
 
-    sub.add_parser("selftest", help="无外部依赖自检").set_defaults(func=lambda _a: selftest())
+    sub.add_parser("selftest", help="自检").set_defaults(func=lambda _a: selftest())
     return parser
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
-    # `--` 之前是记录参数，之后是被启动的真实命令。手工切分比 REMAINDER 稳：
-    # REMAINDER 会把 `--variant` 之类的参数一起吞掉。
     command: List[str] = []
     if "--" in argv:
         split = argv.index("--")
         argv, command = argv[:split], argv[split + 1:]
     args = build_parser().parse_args(argv)
     args.command = command or getattr(args, "command", []) or []
-    return args.func(args)
+    try:
+        return args.func(args)
+    except StorageError as exc:
+        print(f"[env] {exc}", file=sys.stderr)
+        return EXIT_ENV
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(main())

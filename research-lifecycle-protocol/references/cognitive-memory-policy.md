@@ -301,7 +301,8 @@ completeness 判定（旧项目无需迁移）；分支规则缺失、冲突、�
 **证据资格只有一个入口。** `qualify_evidence` 的 `PQ1`—`PQ8` 同时检查执行有效性、
 预注册冻结与判据形状、判定集合完整性或合法 branch mode、**观测包 schema 与结构校验
 （`PQ4` 直接消费观测校验器的完整结论：schema 错误 / 缺字段 / 类型非法 / 来源缺失 /
-摘要不符一律 fail closed）**、分支选择的可追溯性、实验与预测绑定、终态收据、时间顺序与
+摘要不符一律 fail closed）**、分支选择的可追溯性、实验与预测绑定、执行与实验都已到终态、
+时间顺序与
 事后篡改（含不可核验的冻结 `PC5`）。**任何一项不过就 fail closed**
 （`evidence_eligible: false`）：不得标记 `QUALIFIED_EVIDENCE`、不得授权 Claim 状态升级、
 不得用于机制否证或 Insight 认证；诊断性比较照常保留。Insight 只有绑定到**具体预测**（evidence 必须带 `prediction_ref`，

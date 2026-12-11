@@ -65,7 +65,7 @@ Shape Gate（逐字取自 references/research-state-policy.md §4.0，全部为�
     V19 一跳传播：若 A.depends_on 含 B 且 B.validity.status == invalid，则 A.validity.status 不得为 valid
     V20 claims[].status ∈ {partially-supported, supported, contradicted} 时，
         需有 evidence[].verification_tier 达阈值（partially-supported ≥ T1，其余 ≥ T2）
-    V21 status ∈ {running, done, failed} 的 experiments[] 必须存在 preregistration；
+    V21 写了 `preregistration` 才校验其结构；**预注册是可选的**，不写不报错；
         done/failed 时 frozen_at_state_version ≤ result_at_state_version
 
 判据补充（口径固定，避免各自解释）：
@@ -588,7 +588,14 @@ def shape_errors(doc: Any) -> List[Violation]:
             if not _text_ok(raw):
                 add("S2", f"{base}.id", "缺失或不是非空字符串", raw)
                 continue
-            if not raw.startswith(prefix):
+            if key == "experiments":
+                # v3.0：历史项目可能用 F040 这类字母编号。它们只读、可续用，
+                # 不能因为历史上不是 X 前缀就让整份状态不可用（那等于逼用户重编号）。
+                import rlp_paths as _rlp
+                head_id = raw.split("-", 1)[0].split("_", 1)[0]
+                if _rlp.parse_xid(head_id) is None:
+                    add("S2", f"{base}.id", "id 必须是实验编号（X73 或历史 F040）", raw, raw)
+            elif not raw.startswith(prefix):
                 add("S2", f"{base}.id", f"id 前缀必须是 `{prefix}`", raw, raw)
             if raw in seen:
                 add("S2", f"{base}.id", f"与 {key}[{seen[raw]}] 的 id 重复", raw, raw)
@@ -1501,7 +1508,10 @@ def _v20(ctx: _Context) -> List[Violation]:
 
 
 def _v21(ctx: _Context) -> List[Violation]:
-    """V21：running / done / failed 的 X 必须有 preregistration，且冻结版本不晚于结果版本。"""
+    """V21：写了 `preregistration` 才校验其结构，且冻结版本不晚于结果版本。
+
+    预注册在 v3.0 是**可选**的：没有它不报错，也不影响实验执行。
+    """
     out: List[Violation] = []
     for index, experiment in ctx.experiments:
         base = f"experiments[{index}]"
@@ -1515,20 +1525,19 @@ def _v21(ctx: _Context) -> List[Violation]:
         # v3.0：预注册是可选的科研方法，不再是 running/done/failed 的必要条件。
         # 写了就按它的结构校验，没写不报。
         if isinstance(prereg, dict) and status_text in ("running", "done", "failed"):
-            if True:
-                frozen = prereg.get("frozen_at_state_version")
-                frozen_ok = _nonneg_int(frozen)
-                if not frozen_ok:
-                    out.append(Violation(
-                        "V21", f"{base}.preregistration.frozen_at_state_version",
-                        "必须是非负整数（bool 不算整数）", frozen, subject,
-                    ))
-                outcomes = prereg.get("outcomes")
-                if not isinstance(outcomes, list):
-                    detail = "为空（必须写数组）" if _is_blank(outcomes) else "必须是数组"
-                    out.append(Violation(
-                        "V21", f"{base}.preregistration.outcomes", detail, outcomes, subject,
-                    ))
+            frozen = prereg.get("frozen_at_state_version")
+            frozen_ok = _nonneg_int(frozen)
+            if not frozen_ok:
+                out.append(Violation(
+                    "V21", f"{base}.preregistration.frozen_at_state_version",
+                    "必须是非负整数（bool 不算整数）", frozen, subject,
+                ))
+            outcomes = prereg.get("outcomes")
+            if not isinstance(outcomes, list):
+                detail = "为空（必须写数组）" if _is_blank(outcomes) else "必须是数组"
+                out.append(Violation(
+                    "V21", f"{base}.preregistration.outcomes", detail, outcomes, subject,
+                ))
 
         if status_text in ("done", "failed"):
             result = experiment.get("result_at_state_version")

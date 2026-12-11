@@ -1553,21 +1553,23 @@ def project_context(state_path: Path, cognition_dir: Optional[Path] = None) -> D
         import rlp_paths as _rlp
     except ImportError:                                  # pragma: no cover - shipped module
         _rlp = None
+    project_root = None
     if _rlp is not None:
         try:
             _project = _rlp.project_root_from_state(state_path)
         except _rlp.LayoutError:
             _project = None
+        # 写操作要与迁移互斥：锁必须取在项目根，而不是 routes/ 下。
+        project_root = _project
         if _project is not None:
             _report = _rlp.runtime_status(_project)
             if _report["status"] == _rlp.RUNTIME_STATUS_AMBIGUOUS:
                 raise _rlp.AmbiguousStorageRoot(_report["reason"])
-            if _report["status"] == _rlp.RUNTIME_STATUS_MIGRATION_REQUIRED:
-                raise _rlp.MigrationRequired(_report["reason"])
             if _report["status"] == _rlp.RUNTIME_STATUS_INVALID:
                 raise _rlp.InvalidStorageRoot(_report["reason"])
     return {
         "state_path": state_path, "route_dir": state_path.parent, "cognition_dir": cognition_dir,
+        "project_root": project_root,
         "state": state, "revisions": revisions, "cards": cards, "scheduler": scheduler,
         "audits": audits, "index": index, "index_on_disk": index_on_disk,
         "index_missing": index_on_disk is None,
@@ -1576,6 +1578,17 @@ def project_context(state_path: Path, cognition_dir: Optional[Path] = None) -> D
         "records": ledger,
         "canonical_digest": cg.digest_of(state),
     }
+
+
+def _scheduler_priority(scheduler: Any, action: Any) -> Dict[str, Any]:
+    """从调度遥测里取这次动作的真实优先级；没有就返回空字典。"""
+    if not isinstance(scheduler, dict):
+        return {}
+    for item in scheduler.get("next_actions") or []:
+        if isinstance(item, dict) and item.get("action") == action:
+            priority = item.get("priority")
+            return dict(priority) if isinstance(priority, dict) else {}
+    return {}
 
 
 def _result(preset: Dict[str, Any], status: str, **kw: Any) -> Dict[str, Any]:
@@ -2043,7 +2056,10 @@ def _handle_research_loop(ctx: Dict[str, Any], apply: bool) -> Dict[str, Any]:
                             for item in (ctx["scheduler"] or {}).get("next_actions") or []
                             if isinstance(item, dict)],
                 chosen=step["dispatched_action"],
-                scheduler_priority={"level": 4, "label": "high_information_gain_test"},
+                # 不虚构优先级：调度器给了就照抄，没给就留空。轨迹是后续策略学习的输入，
+                # 编一个「高信息增益」标签会让学习到错误的因果。
+                scheduler_priority=_scheduler_priority(ctx["scheduler"],
+                                                       step["dispatched_action"]),
                 policy_version=dispatch.get("policy_id") or "strategy-memory",
                 policy_changed_order=strategy_changed_dispatch,
                 dispatch_status="dispatched")
@@ -3051,7 +3067,8 @@ def run_preset(
     # writers do not take this lock — the migration tool says so explicitly.
     try:
         import rlp_paths as _rlp
-        maintenance = _rlp.maintenance_guard(Path(context["route_dir"]).resolve().parent)
+        maintenance = _rlp.maintenance_guard(context.get("project_root")
+                                              or Path(context["route_dir"]).resolve().parent.parent)
         maintenance.__enter__()
     except ImportError:                                  # pragma: no cover - shipped
         maintenance = None

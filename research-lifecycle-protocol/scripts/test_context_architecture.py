@@ -191,8 +191,9 @@ class TestContextPlanner(unittest.TestCase):
                             for item in payload["blocked_missing"]))
 
     def test_blocking_state_stops_execution(self) -> None:
+        # v3.0：MIGRATION_REQUIRED 不再是阻断态；真实的阻断态是锁与坏根
         payload = cplan.plan(entry="continue-research", preset_id="research-loop",
-                             blockers=["MIGRATION_REQUIRED"])
+                             blockers=["MAINTENANCE_IN_PROGRESS"])
         self.assertFalse(payload["can_proceed"])
         self.assertEqual(payload["status"], "BLOCKED")
 
@@ -242,7 +243,7 @@ class TestContextPlanner(unittest.TestCase):
         """上下文精简与工具侧门禁分离：没读规则也照样列出门禁。"""
         payload = cplan.plan(entry="continue-research", preset_id="research-loop")
         self.assertIn("state_check.py", payload["gates_remaining"])
-        self.assertIn("experiment_execute.py", payload["gates_remaining"])
+        self.assertIn("domain_profile.py", payload["gates_remaining"])
 
     def test_section_scoped_requirement_loads_only_that_section(self) -> None:
         payload = cplan.plan(entry="continue-research", preset_id="research-recovery")

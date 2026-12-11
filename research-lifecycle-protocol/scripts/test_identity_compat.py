@@ -109,19 +109,18 @@ class TestStorageMatrix(unittest.TestCase):
             self.assertEqual(resolved.root, project / rlp.STORAGE_ROOT)
             self.assertFalse(resolved.is_legacy)
 
-    def test_legacy_only_project_requires_migration_and_writes_nothing(self):
-        """旧项目：MIGRATION_REQUIRED 是工程控制平面状态，暂停正式运行。"""
+    def test_legacy_only_project_runs_on_the_legacy_root_without_migration(self):
+        """v3.0 零迁移：只有旧根时直接用旧根，且解析本身不创建任何目录。"""
         with tempfile.TemporaryDirectory() as temp:
             project = pathlib.Path(temp)
             write_state(project / rlp.LEGACY_STORAGE_ROOT / "routes" / "A")
-            report = rlp.runtime_status(project)
-            self.assertEqual(report["status"], rlp.RUNTIME_STATUS_MIGRATION_REQUIRED)
-            self.assertIn("migrate", report["reason"])
-            with self.assertRaises(rlp.MigrationRequired):
-                rlp.resolve_runtime_root(project)
-            with self.assertRaises(rlp.MigrationRequired):
-                rlp.default_state_path(project, "A")
-            self.assertEqual(report["status"], rlp.MigrationRequired.STATUS)
+            before = sorted(str(p) for p in project.rglob("*"))
+            resolved = rlp.resolve_runtime_root(project)
+            self.assertEqual(resolved.kind, "legacy")
+            self.assertTrue(resolved.is_legacy)
+            self.assertEqual(resolved.root.name, rlp.LEGACY_STORAGE_ROOT)
+            self.assertEqual(sorted(str(p) for p in project.rglob("*")), before)
+            self.assertFalse((project / rlp.STORAGE_ROOT).exists())
 
     def test_both_roots_fail_closed_as_ambiguous(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -197,20 +196,20 @@ class TestInspectionAPIs(unittest.TestCase):
             project = pathlib.Path(temp)
             write_state(project / rlp.LEGACY_STORAGE_ROOT / "routes" / "A")
             proc = run("rlp_paths.py", "resolve", "--project", str(project))
-            self.assertEqual(proc.returncode, rlp.EXIT_LAYOUT, proc.stdout)
+            self.assertEqual(proc.returncode, rlp.EXIT_OK, proc.stdout)
             payload = json.loads(proc.stdout)
             self.assertEqual(payload["runtime_status"], "MIGRATION_REQUIRED")
             self.assertEqual(payload["schema_namespace"], "research-idea-pipeline")
             self.assertTrue(payload["schema_namespace_frozen"])
 
-    def test_cli_check_hints_at_the_migration_tool(self):
+    def test_cli_check_accepts_a_legacy_only_project(self):
         with tempfile.TemporaryDirectory() as temp:
             project = pathlib.Path(temp)
             write_state(project / rlp.LEGACY_STORAGE_ROOT / "routes" / "A")
             proc = run("rlp_paths.py", "check", "--project", str(project))
-            self.assertEqual(proc.returncode, rlp.EXIT_LAYOUT)
-            self.assertIn("MIGRATION_REQUIRED", proc.stderr)
-            self.assertIn("migrate_project_root.py", proc.stderr)
+            self.assertEqual(proc.returncode, rlp.EXIT_OK, proc.stderr)
+            self.assertIn("storage=legacy", proc.stdout)
+            self.assertNotIn("migrate_project_root.py", proc.stderr)
 
 
 class TestLegacyReadonlyCompat(unittest.TestCase):
@@ -239,14 +238,16 @@ class TestLegacyReadonlyCompat(unittest.TestCase):
                              "canonical state must be byte-identical after projection rebuild")
             self.assertTrue((route / cg.COGNITION_DIRNAME / "index.json").is_file())
 
-    def test_derived_writes_on_a_legacy_project_are_gated(self):
+    def test_derived_writes_on_a_legacy_project_land_in_the_legacy_root(self):
+        """派生视图写在旧根里，不要求迁移，也不新建第二个控制根。"""
         with tempfile.TemporaryDirectory() as temp:
             project = pathlib.Path(temp)
             route = project / rlp.LEGACY_STORAGE_ROOT / "routes" / "A"
             state = write_state(route)
             built = run("cognition.py", "build", "--state", str(state))
-            self.assertNotEqual(built.returncode, 0)
-            self.assertIn("MIGRATION_REQUIRED", built.stderr)
+            self.assertEqual(built.returncode, 0, built.stderr)
+            self.assertTrue((route / "cognition" / "index.json").is_file())
+            self.assertFalse((project / rlp.STORAGE_ROOT).exists())
 
     def test_legacy_handoff_detect_is_read_only(self):
         with tempfile.TemporaryDirectory() as temp:

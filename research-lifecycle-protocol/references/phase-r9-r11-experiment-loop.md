@@ -1,7 +1,7 @@
 # R9 / R10 / R11 — 实验 · 修复 · 状态回写
 
 **实验是一个循环，不是一个审批流程。** R9 跑实验，R10 把发现的问题变成状态改变，R11 把结果
-写回长期记忆。三步之间没有审批，没有配额，没有实验等级。
+写回长期记忆。三步之间没有审批，没有配额，也没有分级。
 
 > **权威声明：** 本文档是**统一实验流程**与 **R10 修复语义**的唯一权威落点。
 > [phase-r7-r10-r13-assurance-repair-review.md](phase-r7-r10-r13-assurance-repair-review.md)
@@ -11,7 +11,7 @@
 
 ## 1. 统一实验流程
 
-所有实验一个流程。没有 X1—X6 权限差异，没有 formal / pilot / sanity 分级。
+所有实验一个流程。没有正式 / 预跑 / sanity 分级，也没有权限差异。
 
 ### Step 1 明确目标
 
@@ -40,7 +40,7 @@
 用真实代码跑几步，检查数据加载、形状、前向、梯度、数值稳定性、显存、日志、指标、checkpoint
 存取。步数与资源自己定。
 
-预跑不是实验等级，不占额度，不需要预注册或授权。同一稳定实现的重复实验与参数扫描可以沿用已有
+预跑不是分级，不占额度，不需要预注册或授权。同一稳定实现的重复实验与参数扫描可以沿用已有
 预跑结论，只有影响正确性的实质变化才补检查。
 
 ### Step 5 直接执行
@@ -95,18 +95,20 @@ GPU 小时超出某个内部额度、换了服务器或换了卡。见
 - 同一 XID 可以含多变体、多配置、多种子、多次运行、多机运行、多次预跑与重试。
 - 研究问题变了才开新 XID。换 GPU、换服务器、换集群不改变身份。
 - **同一次实验的多次运行必须能区分，结果不得互相覆盖。**
-- XID 形式：单个路线大写字母 + 2 到 4 位数字，例如 `F040`。
+- XID 形式：`X` + 数字，例如 `X73`、`X1`、`X10000`。历史零填充写法（`X040`）照旧可读。
+- **路线（A/D/F）是独立编号空间，绝不出现在实验编号里。** 历史遗留的 `F040` 只读、可续用，
+  但新编号不再生成同类名字。
 
 ---
 
 ## 3. 结果目录
 
 沿用项目既有结构，通常是 `experiments/<route>/<XID>/` 与 `results/<route>/<XID>/`。正式训练、
-预跑、重复实验使用同一套规则，**没有实验等级差异**。不强制重命名历史目录。
+预跑、重复实验使用同一套规则，**没有分级差异**。不强制重命名历史目录。
 
 ```text
-results/F/F040/
-├── experiment.json          # 实验级记录：标题、变体列表、运行列表
+results/F/X73/
+├── experiment.json          # 实验级记录：编号、标题、备注（不再复制运行列表）
 └── runs/
     ├── 20261211T101500-a1b2/   # 一次运行一个目录，从不覆盖
     │   ├── run.json
@@ -127,9 +129,9 @@ results/F/F040/
 
 ```bash
 python3 scripts/experiment_run.py new --project . --route F --title "zero-correction sweep"
-python3 scripts/experiment_run.py run F040 --variant e03 -- python train.py --config configs/X40.yaml
+python3 scripts/experiment_run.py run X73 --route F --variant F3 -- python train.py --config configs/X73.yaml
 python3 scripts/experiment_run.py list --project . --route F
-python3 scripts/experiment_run.py mark F040 20261211T101500-a1b2 --status stopped --note "手动停止"
+python3 scripts/experiment_run.py mark X73 20261211T101500-a1b2 --route F --status stopped --note "手动停止"
 ```
 
 `run` 不带命令时只登记一次 `planned` 运行，命令之后补。
@@ -318,7 +320,7 @@ python3 scripts/state_check.py --check .research-lifecycle-protocol/routes/<R>/r
 ```
 
 它检查数据是否自洽：JSON 合法、ID 重复、悬空引用、关系冲突、可能丢数据的地方。**它不要求
-预注册，不检查实验等级、收据、事务或阶段权限。** 缺可选字段时报告并修，不连带阻塞无关的新实验。
+预注册，也不检查事务或阶段权限。** 缺可选字段时报告并修，不连带阻塞无关的新实验。
 
 ---
 
@@ -339,6 +341,6 @@ python3 scripts/state_check.py --check .research-lifecycle-protocol/routes/<R>/r
 
 | 阶段 | 读什么（state 字段） | 写什么（state 字段） |
 |---|---|---|
-| **R9** | `uncertainties`(critical, high 且 high) / `claims` | `experiments`（**执行**）/ `experiments[].status` / `experiments[].result_at_state_version` / `assurance[].discriminating_test` / `failures` / `known_flaws`（把新 `F` 挂上） |
+| **R9** | `uncertainties`(critical, high 且 high) / `claims` | `experiments`（**执行**）/ `experiments[].status` / `assurance[].discriminating_test` / `failures` / `known_flaws`（把新 `F` 挂上） |
 | **R10** | 全 state + artifact | `repairs` + **执行 `state_delta`** |
 | **R11** | 全 state | 归并去重 + **失效传播至不动点** + `state_version` +1 + 跑 `state_check.py` |

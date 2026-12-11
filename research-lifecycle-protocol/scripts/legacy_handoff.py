@@ -195,10 +195,10 @@ def _scheduler_findings(state: Dict[str, Any], route_dir: Path) -> List[Finding]
     state_version = state.get("state_version")
     if scheduler.get("state_version") != state_version:
         findings.append(Finding(
-            "LH4", BLOCKING, "scheduler.json:state_version",
+            "LH4", WARNING, "scheduler.json:state_version",
             f"scheduler.state_version={scheduler.get('state_version')} 与 "
-            f"state.state_version={state_version} 不一致；"
-            "先由所属阶段核对产物并按 R11 同步，不得任选一份为真，更不得重建 state"))
+            f"state.state_version={state_version} 不一致；v3.0 起调度遥测不是门禁，"
+            "接管照常进行，只是提示这份遥测已过期"))
     budget = _execution_ledger_findings(route_dir)
     findings.extend(budget)
     return findings
@@ -658,16 +658,10 @@ def render_report(handoff: Dict[str, Any]) -> str:
 # ---------------------------------------------------------------------------
 
 def _take(state_path: Path, project_root: Optional[Path]) -> int:
-    # v2.1.0 storage gate: a legacy-only project must migrate its control root before
-    # any formal continuation. detect() stays read-only; take() would write the legacy
-    # root, which is no longer a legal runtime location.
+    # v3.0: 旧根就是合法运行位置，Cold Handoff 不再要求先迁移；只有真实歧义才停。
     import rlp_paths as _rlp
     _project = _rlp.project_root_from_state(Path(state_path).expanduser().resolve())
     _status = _rlp.runtime_status(_project)["status"]
-    if _status == _rlp.RUNTIME_STATUS_MIGRATION_REQUIRED:
-        raise _rlp.MigrationRequired(
-            "legacy-only project: migrate the control root before Cold Handoff "
-            "(python3 scripts/migrate_project_root.py inspect --project ...)")
     if _status == _rlp.RUNTIME_STATUS_AMBIGUOUS:
         raise _rlp.AmbiguousStorageRoot(_rlp.runtime_status(_project)["reason"])
     # cooperative maintenance lock: Cold Handoff writes the control plane

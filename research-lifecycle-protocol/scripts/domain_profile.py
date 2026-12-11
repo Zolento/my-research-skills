@@ -510,7 +510,8 @@ def domain_outcome_errors(state: Dict[str, Any],
     if not active:
         return problems
     if isinstance(report, ProfileReport) and not report.ok:
-        return problems
+        # fail-closed：配置本身非法时不能当作「没有规则」，否则最需要拦住的结果会被放行。
+        return problems + ["DPC0 领域配置非法：先修复配置，结果校验不跳过"]
     metrics = config.get("metrics") or {}
     primary = metrics.get("primary") or {}
     structural = metrics.get("structural") or []
@@ -770,11 +771,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             if not project.is_dir():
                 print(f"[env] 项目目录不存在：{project}", file=sys.stderr)
                 return EXIT_ENV
-            profiles = []
-            for profile in PROFILE_IDS:
-                probe = project / "domain" / f"{profile}.json"
-                if probe.is_file():
-                    profiles.append((profile, load(project, profile)))
+            # 用统一的加载器：它会按 config_candidates 找项目级、控制根级和路线级配置。
+            # 只探 `<project>/domain/` 会让写在控制根里的配置被当成「未声明」，从而 fail-open。
+            profiles = [(profile, load(project, profile)) for profile in PROFILE_IDS]
         declared = [(profile, report) for profile, report in profiles if report.active]
         if not declared:
             print("[ok] 未声明领域 profile：RLP Core 行为")

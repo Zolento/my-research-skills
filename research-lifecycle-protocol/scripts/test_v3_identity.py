@@ -176,9 +176,13 @@ class TestLegacyIdentity(unittest.TestCase):
 
     def test_next_number_does_not_reuse_or_renumber(self):
         (self.root / "results" / "F" / "X012").mkdir(parents=True)
-        xid = json.loads(self.project.experiment("new", "--project", ".", "--route", "F",
-                                                 "--title", "n", "--json").stdout)["xid"]
-        self.assertEqual(xid, "X013")   # 旧项目用 X 前缀：同一前缀内续号，不重排
+        proc = self.project.experiment("new", "--project", ".", "--route", "F",
+                                       "--title", "n", "--json")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        xid = json.loads(proc.stdout)["xid"]
+        # 该路线历史使用零填充，新编号沿用同一书写习惯；数字 12 已占用，续号不重排
+        self.assertEqual(xid, "X013")
+        self.assertTrue((self.root / "results" / "F" / "X012").is_dir())
         self.assertTrue((self.root / "results" / "F" / "X012").is_dir())
 
 

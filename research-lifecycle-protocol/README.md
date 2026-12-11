@@ -234,7 +234,7 @@ code, do a bounded pre-run, then run it with the project's own command.
 
 ```sh
 python3 scripts/experiment_run.py new  --project . --route F --title "zero-correction sweep"
-python3 scripts/experiment_run.py run  F040 --project . --variant e03 -- \
+python3 scripts/experiment_run.py run  X73 --project . --route F --variant F3 -- \
     python train.py --config configs/X40.yaml
 python3 scripts/experiment_run.py list --project . --route F
 ```

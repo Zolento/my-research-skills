@@ -338,10 +338,12 @@ class TestLegacyCompatibility(unittest.TestCase):
                          "不应偷偷新建第二个控制根")
 
     def test_history_is_not_renumbered(self):
+        """旧编号原样保留；新编号用 X<n>，且不复用已占用的数字。"""
         (self.root / "results" / "F" / "F007").mkdir(parents=True)
         xid = json.loads(self.project.experiment("new", "--project", ".", "--route", "F",
                                                  "--title", "n", "--json").stdout)["xid"]
-        self.assertEqual(xid, "F008")
+        self.assertEqual(xid, "X8")                      # 数字 7 已占用
+        self.assertTrue((self.root / "results" / "F" / "F007").is_dir())
 
 
 class TestNoFakeSimplification(unittest.TestCase):

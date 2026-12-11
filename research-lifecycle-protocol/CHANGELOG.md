@@ -129,6 +129,33 @@
 - `scripts/records.py`：稳定摘要与「观测必须绑定来源」的可复用小工具。
 - `release_check` 新步骤：无门禁残留、真实实验工作流、旧项目兼容。
 
+### Fixed（第二轮审查）
+
+- **实验编号统一**：新编号一律 `X<n>`（`X1`、`X9`、`X73`、`X10000`）。路线字母不再作为
+  实验编号前缀；历史 `F040` 只读、可续用，但不再生成。`X040` 与 `X40` 数字等价，分配时
+  同一个数字不会被发放两次，名称各自保留、不自动重命名。
+- **路线解析**：删除 `route = xid[0]`。`run`/`mark` 按目录与状态解析归属，用户可用
+  `--route` 指定；多路线同名报歧义，未知编号报错，绝不创建 `Route X`。
+- **零迁移**：`rlp_paths.resolve_runtime_root()` 对只有旧根的项目直接返回旧根，
+  `cognition`、`render_status`、`legacy_handoff`、`layout_guard` 同步去掉迁移前置与
+  「旧根只读」规则。两根并存仍报真实歧义，坏根仍不静默重建。
+- **并发记录**：`run.json` 写入改为唯一临时文件 + `os.replace`；编号分配在目录冲突时重新
+  扫描再分配；`experiment.json` 不再保存第二份 `runs` 列表，`list` 只从真实运行文件聚合。
+- **路径安全**：route / XID / Run ID 统一校验，拒绝 `..`、绝对路径、分隔符与非法字符；
+  结果不再回退写入 `experiments/`（代码目录）；`results/<route>/` 不存在时创建正常结果目录。
+- **编号登记精确匹配**：`layout_guard.xid_registered()` 不再用 `X1*` 前缀匹配，`X1` 不会
+  因为 `X10` 存在而被当成已登记；`XID-slug` 边界与零填充等价仍被识别。
+- **运行时长命名**：`gpu_hours` 改为 `duration_seconds` + `wall_time_hours`，不再声称是
+  GPU 时；真实 GPU hours 只在项目自身记录可得时保存。
+- **Research State 语义**：`code_commit` / `data_split` / `seed` / `metric` /
+  `result_at_state_version` 改为可选历史兼容字段（一个 X 覆盖多次运行）。
+- 删除 `state_check.py` 与 `cognition.py` 中重构残留的 `if True:` 块并修正 V21 docstring。
+- **GT-free 选模**：`selection_metric` 不得是需要 GT 的指标，`selection_scope` 不得落在测试
+  划分；报告字段 `budget` 改为 `compute`（实际算力条件，历史 `budget` 仍可读）。
+- **Insight 认证**：不再强制 R9.O 收据（生产者已删除）；无收据时要求结果已被解释。
+- **领域检查**：`check --project` 能看见控制根/路线级配置；配置非法时结果校验 fail-closed；
+  陈旧 `scheduler.json` 只提示；决策轨迹不再写虚构的优先级标签。
+
 ### Docs
 
 - `SKILL.md` 重写为科研优先的 L0：八条科研原则、统一实验流程（6 步）、能力索引、最小记录。

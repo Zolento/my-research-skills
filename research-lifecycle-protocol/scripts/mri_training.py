@@ -26,8 +26,10 @@ BEGIN = "<!-- BEGIN RLP MRI TRAINING -->"
 END = "<!-- END RLP MRI TRAINING -->"
 
 #: 训练前报告必须覆盖的字段（Contract v1.0 §10）。
-REPORT_FIELDS = ("budget", "learning_rate", "optimizer", "input", "output",
+#: v3.0：`budget` 改为 `compute`（实际算力条件：卡数/时长/迭代数），不是额度，也不参与许可。
+REPORT_FIELDS = ("compute", "learning_rate", "optimizer", "input", "output",
                  "mask", "normalization", "checkpoint")
+LEGACY_REPORT_FIELDS = ("budget",)   # 历史报告仍可读：写了 budget 就当 compute 用
 #: 有 GT 时的合法主指标。`NMSE` 不再默认等同 `complex_NMSE`（Contract §6.1）。
 GT_METRICS = ("PSNR", "complex_NMSE")
 #: GT-free 选模必须事前冻结的字段（Contract §2.3）。
@@ -201,7 +203,7 @@ def validate_report_ref(report: Dict[str, Any], project: Path,
 
     `report_ref` 只检查非空等于没有检查：报告可以不存在，或写着另一套配置。
     这里要求文件存在、可读，并且同时提到本次的 `selection` 与 `csm.mode`；
-    它的 SHA-256 进入执行绑定，报告被改动会让 receipt 失效（RECEIPT_CONTENT_MISMATCH）。
+    它的 SHA-256 进入绑定摘要；报告被改动后摘要不再匹配，复核时报不一致。
     """
     reference = report["report_ref"]
     path = _resolve_source(project, reference)
@@ -231,6 +233,10 @@ def validate_report(report: Dict[str, Any], project: Path,
     """
     if not isinstance(report, dict):
         raise ValueError("MRI_TRAINING_REPORT: mri_training 必须是对象")
+    for legacy in LEGACY_REPORT_FIELDS:
+        if _text(report.get(legacy)) and not _text(report.get("compute")):
+            report = dict(report, compute=report[legacy])
+            break
     missing = [field for field in REPORT_FIELDS if not _text(report.get(field))]
     if not _text(report.get("report_ref")):
         missing.append("report_ref")
@@ -284,6 +290,19 @@ def validate_report(report: Dict[str, Any], project: Path,
         raise ValueError(
             "MRI_TRAINING_SELECTION: GT-free 训练不得声明 best_val_metric"
             "（GT 指标不参与无 GT 选模）")
+    # GT-free 选模指标本身不能是需要 GT 的指标（PSNR / NMSE 等）。否则「无 GT 选模」
+    # 只是一句声明，实际仍在用 GT 调参。
+    if report["selection_metric"] in GT_METRICS:
+        raise ValueError(
+            "MRI_TRAINING_SELECTION: GT-free 的 selection_metric 不能是 "
+            f"{report['selection_metric']}（那是需要 GT 的指标）")
+    # 选模范围不得落在测试划分上（用测试集挑模型等于用测试 GT 调参）。
+    scope = str(report.get("selection_scope") or "")
+    for word in ("test", "测试"):
+        if word in scope.lower() or word in scope:
+            raise ValueError(
+                "MRI_TRAINING_SELECTION: selection_scope 不得包含测试划分"
+                f"（当前为 {scope!r}）；选模只能在验证划分或冻结的无 GT 规则上做")
     if profile.active:
         gt = profile.config.get("gt")
         model = profile.config.get("model_selection")

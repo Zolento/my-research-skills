@@ -76,7 +76,7 @@ python3 scripts/layout_guard.py selftest
 判定的十项：路径类型（13 类 kind）、route 是否登记、**XID 是否登记**（实验目录存在，或
 `research-state.json` 里有一条记录，二者之一即可）、`routes/<R>/docs/` 扁平、`docs/` 不得放
 路线文档、`results|logs|checkpoints` 只收裸 XID、`experiments/` 只放 README / manifest / config
-三类文件、软链接穿越、受保护入口（`dataset/` `store/` `.git/` 旧控制根）、`AGENTS.md` 体量。
+三类文件、软链接穿越、受保护入口（`dataset/` `store/` `.git/`，以及运行根之外的另一个控制根）、`AGENTS.md` 体量。
 
 **`experiments/` 目录本身就是实验身份。** 目录名是合法 XID 就说明这个实验存在。预注册、
 manifest、收据都不是登记条件（v3.0 已废弃）。
@@ -117,7 +117,7 @@ linked worktree 不得作为新项目重新 Bootstrap。未启用 Mesh 时，本
 |---|---|---|
 | **DI-1** | **`R0`—`R14` 永远不成为目录结构。** 阶段是系统行为，不是文件树。 | `routes/` 下不得出现以 `R` 阶段命名的目录 |
 | **DI-2** | **每条战略研究路线只对应一个 route**；hypothesis 不自动建 route（门槛见 §8.2）。 | 新 route 必须满足 §8.2 五条门槛中至少两条 |
-| **DI-3** | **每条 route 只有一个 canonical `research-state.json`。** | 每条 route 恰好一份 `.research-lifecycle-protocol/routes/<route>/research-state.json`（唯一运行时控制根；旧根仅作迁移来源） |
+| **DI-3** | **每条 route 只有一个 canonical `research-state.json`。** | 每条 route 恰好一份 `<控制根>/routes/<route>/research-state.json`。控制根是 `.research-lifecycle-protocol/` 或旧项目的 `.research-idea-pipeline/`，两者不得并存 |
 | **DI-4** | **`README` / `STATUS` / `INDEX` 都是人类视图，不是第二份 machine state** —— 它们必须可从 state 投影，不得独立演化出真相。 | `STATUS.md` 可由 `render_status.py` 幂等重生成 |
 | **DI-5** | **所有正式实验拥有唯一 `XID`**，并贯穿 `config / result / log / checkpoint / state`。 | `rg "<XID>"` 在五处同时可查到（见 §6.3） |
 | **DI-6** | **代码只维护 canonical implementation，route 不复制代码。** route 的差异用 `configs/routes/<R>/` 表达。 | 任意 `routes/*/src/` 为空或不存在 |
@@ -181,9 +181,10 @@ linked worktree 不得作为新项目重新 Bootstrap。未启用 Mesh 时，本
 │
 ├── experiments/                 # ★ 实验注册表（人可浏览，回答"想做什么"）
 │   ├── README.md
-│   └── A/X021-identifiability/{README.md,manifest.json,config.yaml}
+│   └── A/X73-identifiability/{README.md,manifest.json,config.yaml}
 ├── results/                     # 回答"发生了什么"（不承担科研状态）
-│   └── A/X021/{summary.md,summary.json,metrics.json,tables/,figures/,artifacts/}
+│   └── A/X73/{experiment.json,summary.md,summary.json,metrics.json,
+│              tables/,figures/,artifacts/,runs/<run-id>/run.json}
 ├── checkpoints/<R>/<XID>/
 ├── logs/<R>/<XID>/
 ├── shared/                      # 极小；只放无法归入 src/docs/configs 的多路线资产
@@ -200,6 +201,9 @@ linked worktree 不得作为新项目重新 Bootstrap。未启用 Mesh 时，本
     └── runtime/{locks,tmp,tool-output}/
 ```
 
+> **控制根只有两个合法名字，内容同构：** 新项目用 `.research-lifecycle-protocol/`。
+> 已有项目沿用 `.research-idea-pipeline/`。两者都不需要迁移，同一项目不得并存。
+>
 > **`meta/operator-stats.json` 是只读汇总** —— 权威来源是各路线 `scheduler.json` 的
 > `operator_stats`（遥测，不入 state），只记录「系统自己哪种算子有效」。
 >
@@ -228,7 +232,7 @@ linked worktree 不得作为新项目重新 Bootstrap。未启用 Mesh 时，本
    dataset、result、docs、configs，人扫一眼建立不起结构。
 2. **新增 `STATUS.md`** —— 机器有 `research-state.json`，但人需要
    「30 秒理解现在发生了什么」。
-3. **`experiments/` 从控制平面独立出来** —— 人常问「X021 到底做的是什么」，
+3. **`experiments/` 从控制平面独立出来** —— 人常问「`X73` 到底做的是什么」，
    不能要求人钻隐藏目录读 JSON。
 
 > **命名说明：** 路线目录是 `routes/<R>/`，`<R>` 是**路线字母**
@@ -367,9 +371,10 @@ routes/A/docs/
 如 `A002/I3`（A002 里的第 3 个 idea）、`A003/K1`、`A004/X2`、`A005/N2`。
 
 > 子编号**只在所属路线内唯一**，不跨路线共享。
-> 正式实验另有一套全局追踪 ID `XID`（见 §6.3），与 `X<n>` 并存：
-> `X<n>` 是实验节点号（`research-state.json` 与实验计划书**共用同一套**），
-> `XID` 是贯穿 `experiments/` 与 `results/` 目录的注册号。
+> 实验编号只有一套：`X<n>`，由 `research-state.json` 的 `experiments[].id`、实验计划书、
+> `experiments/` 与 `results/` 目录共用同一个值（见 §6.3）。
+> **路线字母（`A` / `D` / `F`）是独立编号空间，绝不进入实验编号**。
+> 历史 `F040` 一类目录照旧可读、可续用，但新编号只生成 `X<n>`。
 > **`E<n>` 只表示 `evidence[]` 的证据编号** —— 不要用它编号实验。
 
 ### 2.3 审阅意见命名（R7 / R10 / R13 / R12 叙事审核）
@@ -839,21 +844,21 @@ canonical state、history、预注册及持久 provenance 不按缓存清理。�
 **idea 审核对状态的映射（R3—R6）：** 被判"重叠不足"或致命反驳不可缓解而**放弃**的
 idea，同样写入 **Most important negative findings**——负结果是资产，不要丢。
 
-### 6.3 `experiments/` 与 `results/` 分离，`XID` 贯穿
+### 6.3 `experiments/` 与 `results/` 分离，实验编号贯穿
 
-**`XID` 是整个目录架构最重要的工程 invariant（DI-5）。** 所有正式实验拥有唯一 `XID`，
-并贯穿 `config / result / log / checkpoint / state`：
+**实验编号 `X<n>` 是整个目录架构最重要的工程 invariant（DI-5）。** 所有正式实验拥有
+唯一编号，并贯穿 `config / result / log / checkpoint / state`：
 
 ```text
-X021  ⟷  experiments/A/X021-identifiability/
-      ⟷  configs/routes/A/X021.yaml
-      ⟷  results/A/X021/
-      ⟷  logs/A/X021/
-      ⟷  checkpoints/A/X021/
-      ⟷  .research-lifecycle-protocol/routes/A/experiments/X021/   # 可选
+X73  ⟷  experiments/A/X73-identifiability/
+     ⟷  configs/routes/A/X73.yaml
+     ⟷  results/A/X73/
+     ⟷  logs/A/X73/
+     ⟷  checkpoints/A/X73/
+     ⟷  .research-lifecycle-protocol/routes/A/experiments/X73/   # 可选
 ```
 
-于是 `rg "X021"` 就把整个 provenance 找出来。
+于是 `rg "X73"` 就把整个 provenance 找出来。
 
 **`experiments/` 与 `results/` 语义不同，不能混在同一目录：**
 
@@ -872,15 +877,17 @@ X021  ⟷  experiments/A/X021-identifiability/
   Question / Targets（Claim、Hypothesis、Uncertainty）/ Motivation / Setup /
   Expected outcomes（O1…）/ Result / Interpretation /
   Links（config、manifest、results、logs、state delta）。
-- **`results/<R>/<XID>/` 同时有人类摘要与机器摘要：**
+- **`results/<R>/<XID>/` 同时有人类摘要、机器摘要与逐次运行记录：**
   `summary.md` 给人；`summary.json` 给 Agent；另有 `metrics.json`、
-  `tables/`、`figures/`、`artifacts/`。
+  `tables/`、`figures/`、`artifacts/`。一次运行一个 `runs/<run-id>/` 目录，
+  内含 `run.json`（与可选 `run.log`）。`experiment.json` 只记实验级信息，
+  **不复制运行列表**：运行从 `runs/*/run.json` 聚合而来。
   人打开 `summary.md` 应直接看到：Result / Main observation / Unexpected / Limitations /
   **State impact**（如 `C7: Hypothesized → Supported`、`U4: High → Medium`）。
   **不应该先翻 TensorBoard。**
 
 > 几个月后最不想遇到的问题是「`exp_final_v3_fix2` 到底做了什么」。
-> **用 `XID` 彻底解决。**
+> **用实验编号彻底解决。**
 
 ### 6.4 决策记录：`docs/decisions/DEC<NNN>-<slug>.md`
 
@@ -971,9 +978,10 @@ X021  ⟷  experiments/A/X021-identifiability/
 
 **每次新增 / 改名正式实验时：**
 
-1. 分配唯一 `XID`（`X021` 形式），并在五处同时建立映射（§6.3）。
+1. 分配唯一编号 `X<n>`（例如 `X73`），并在五处同时建立映射（§6.3）。
 2. 建 `experiments/<R>/<XID>-<slug>/`（README + manifest + config）。
 3. 结果落 `results/<R>/<XID>/`（`summary.md` + `summary.json` + `metrics.json`）。
+   逐次运行落 `runs/<run-id>/run.json`。
 4. **运行记录不得互相覆盖：** 一次运行一个目录（如 `results/<R>/<XID>/runs/<run-id>/`），
    停掉或失败也保留。可用 `python3 scripts/experiment_run.py new|run|mark` 生成。
    预注册可选，写了才按冻结纪律处理。
@@ -998,7 +1006,7 @@ X021  ⟷  experiments/A/X021-identifiability/
 - **中间产物没混进 `docs/`**：`routes/<R>/docs/` 内**没有子目录**；
   `routes/<R>/docs/` 里**没有**子代理原始评审件；正式 review **自带摘要**，
   且没有引用指向原始件；
-- **XID 贯穿**：每个 `XID` 在 `configs/` / `results/` / `logs/` / `checkpoints/` /
+- **实验编号贯穿**：每个 `X<n>` 在 `configs/` / `results/` / `logs/` / `checkpoints/` /
   state 中**同时可查到**（DI-5）；
 - **`AGENTS.md` 引用可达**：它提到的路径都存在；缺失项已记入根 `INDEX.md` 的 Warnings；
 - **refs 索引一致且已清点待核实**：`python3 scripts/refs_index.py --check` 通过；
@@ -1084,7 +1092,7 @@ X021  ⟷  experiments/A/X021-identifiability/
 ```
 
 **研究者应该永远不需要想「R8 的文件在哪里」** —— 因为 R8 是系统行为（DI-1）。
-他只需要想「我要看路线 A」或「我要看实验 X021」。这就是好的系统设计。
+他只需要想「我要看路线 A」或「我要看实验 X73」。这就是好的系统设计。
 
 ---
 
@@ -1212,7 +1220,8 @@ human docs contain knowledge-worthy events.
 用 `-r<NN>` 是因为 `-review.md`/`-review-2.md` 在 `ls`/`sort` 下**轮次顺序是反的**。
 一轮覆盖多份文档时挂主文档 ID，其余写 frontmatter 的 `also_reviewed`。
 5. **参考文献集中：** 论文元数据/笔记/缓存一律放 **`docs/refs/`**（脚本默认
-`--local-dir ./docs/refs`）；机器状态放 `.research-lifecycle-protocol/`（旧项目先迁移，见 references/identity-and-compatibility.md），日志放 `logs/`
+`--local-dir ./docs/refs`）；机器状态放控制根 `.research-lifecycle-protocol/` 或旧项目的
+`.research-idea-pipeline/`（都不需要迁移，见 references/identity-and-compatibility.md），日志放 `logs/`
 ——**都不进 docs 正文**。
 6. **PDF 必须入索引：** `docs/refs/` 下的每个 PDF 都要在 **`docs/refs/index.json`**
 里有一条记录（字段见 [literature-policy.md](../references/literature-policy.md) §7.1）。

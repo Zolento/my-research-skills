@@ -107,6 +107,8 @@ EXPECTED_TEST_SUITES = (
     "test_literature_search.py",
     "test_doc_quality.py",
     "test_v3_workflow.py",
+    "test_v3_identity.py",
+    "test_v3_runtime.py",
     "test_layout_guard.py",
     "test_mri_training.py",
     "test_report_lint.py",
@@ -1384,33 +1386,41 @@ def step_no_gate_residue() -> Tuple[bool, str]:
 
 
 def step_experiment_workflow() -> Tuple[bool, str]:
-    """真实工作流：没有预注册、收据、EIG、scheduler、预算也能新建并运行实验。"""
+    """真实跑一遍：new → run → list，且不生成任何签发材料。"""
+    import json as _json
     import tempfile
-    with tempfile.TemporaryDirectory() as tmp:
-        project = pathlib.Path(tmp) / "proj"
-        (project / "results" / "F").mkdir(parents=True)
-        env = dict(os.environ, PYTHONPATH=str(SCRIPTS := ROOT / "scripts"))
-        def call(*args: str) -> subprocess.CompletedProcess:
-            return subprocess.run([sys.executable, str(SCRIPTS / "experiment_run.py"), *args],
+    with tempfile.TemporaryDirectory() as temp:
+        project = pathlib.Path(temp) / "proj"
+        (project / "results" / "D").mkdir(parents=True)
+        env = dict(os.environ, PYTHONPATH=str(ROOT / "scripts"))
+
+        def run(*args):
+            return subprocess.run([sys.executable, str(ROOT / "scripts" / "experiment_run.py"),
+                                   *args, "--project", str(project)],
                                   cwd=str(project), capture_output=True, text=True, env=env)
-        created = call("new", "--project", ".", "--route", "F", "--title", "smoke", "--json")
+
+        created = run("new", "--route", "D", "--title", "smoke", "--json")
         if created.returncode != 0:
-            return False, f"new 失败：{created.stderr.strip()[:160]}"
-        xid = json.loads(created.stdout)["xid"]
-        ran = call("run", xid, "--project", ".", "--variant", "e01", "--json", "--",
-                   sys.executable, "-c", "print('ok')")
-        if ran.returncode != 0:
-            return False, f"run 失败：{ran.stderr.strip()[:160]}"
-        listing = call("list", "--project", ".", "--json")
-        payload = json.loads(listing.stdout)
-        if not payload["experiments"] or payload["experiments"][0]["runs"][0]["status"] != "completed":
-            return False, "list 没有记录到完成的运行"
-        leftovers = [p.name for p in (project / ".research-lifecycle-protocol").rglob("*")
-                     if p.name in ("receipt.json", "manifest.json", "preregistration.json",
-                                   "scheduler.json", "ledger")]
+            return False, f"new 失败：{created.stderr[-200:]}"
+        xid = _json.loads(created.stdout)["xid"]
+        if not re.fullmatch(r"X\d+", xid):
+            return False, f"新实验编号不是 X<n>：{xid}"
+        executed = run("run", xid, "--route", "D", "--variant", "F0", "--json", "--",
+                       sys.executable, "-c", "print('ok')")
+        if executed.returncode != 0:
+            return False, f"run 失败：{executed.stderr[-200:]}"
+        listing = run("list", "--json")
+        if listing.returncode != 0 or xid not in listing.stdout:
+            return False, "list 没有看到刚建的实验"
+        leftovers = [p.name for p in project.rglob("*")
+                     if p.name.lower().startswith(("receipt", "manifest", "preflight"))]
         if leftovers:
-            return False, f"运行仍生成旧签发材料：{sorted(set(leftovers))}"
-    return True, "无预注册/收据/EIG/scheduler/预算，实验可直接新建并执行；未生成签发材料"
+            return False, f"生成了签发材料：{leftovers[:3]}"
+        if (project / "results" / "X").exists():
+            return False, "把 XID 首字母当成了路线（出现了 results/X）"
+        if not (project / "results" / "D" / xid / "runs").is_dir():
+            return False, "运行记录没有落在 Route D 的结果目录"
+    return True, "无预注册/收据/EIG/scheduler/预算，实验可直接新建并执行；编号为 X<n>"
 
 
 def step_legacy_compat() -> Tuple[bool, str]:

@@ -472,18 +472,16 @@ class TestNewProject(MigratedTestBase):
         self.assertTrue((fresh / rlp.STORAGE_ROOT).is_dir())
         self.assertEqual(rlp.runtime_status(fresh)["status"], rlp.RUNTIME_STATUS_READY)
 
-    def test_new_projects_cannot_write_the_legacy_root(self):
-        """新项目尝试向旧根写入 → resolver 拒绝（不存在降级路径）。"""
+    def test_a_legacy_root_makes_the_project_continue_in_place(self):
+        """v3.0：出现旧根意味着「旧项目继续」，不是「必须先迁移」。"""
         fresh = pathlib.Path(self.tmp.name) / "fresh2"
         fresh.mkdir()
-        # NEW_PROJECT resolves fine; but the moment a legacy root appears the same
-        # project flips to MIGRATION_REQUIRED — there is no downgrade path.
         self.assertEqual(rlp.runtime_status(fresh)["status"], rlp.RUNTIME_STATUS_NEW_PROJECT)
         (fresh / rlp.LEGACY_STORAGE_ROOT / "routes" / "A").mkdir(parents=True)
-        self.assertEqual(rlp.runtime_status(fresh)["status"],
-                         rlp.RUNTIME_STATUS_MIGRATION_REQUIRED)
-        with self.assertRaises(rlp.MigrationRequired):
-            rlp.default_state_path(fresh, "A")
+        resolved = rlp.resolve_runtime_root(fresh)
+        self.assertTrue(resolved.is_legacy)
+        self.assertEqual(rlp.default_state_path(fresh, "A").parent.name, "A")
+        self.assertIn(rlp.LEGACY_STORAGE_ROOT, str(rlp.default_state_path(fresh, "A")))
 
 
 if __name__ == "__main__":

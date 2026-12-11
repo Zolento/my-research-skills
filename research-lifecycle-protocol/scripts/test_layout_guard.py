@@ -147,8 +147,8 @@ class BlockTests(GuardCase):
             with self.subTest(path=path):
                 self.block(path)
 
-    def test_legacy_control_root_is_read_only(self) -> None:
-        """只有旧根的项目：旧根可读，但写入被判违规（迁移前只读）。"""
+    def test_legacy_control_root_is_a_legal_control_plane(self) -> None:
+        """v3.0：旧根是合法控制面，读写都允许（升级 RLP 不需要迁移）。"""
         legacy_root = Path(self._tmp.name) / "legacy_proj"
         (legacy_root / "routes/A").mkdir(parents=True)
         (legacy_root / "routes/A/README.md").write_text("# A", encoding="utf-8")
@@ -157,8 +157,7 @@ class BlockTests(GuardCase):
         (legacy / "routes/A/research-state.json").write_text("{}", encoding="utf-8")
         ok, reason = guard.check_path(
             legacy_root, f"{rlp.LEGACY_STORAGE_ROOT}/routes/A/research-state.json")
-        self.assertFalse(ok, reason)
-        self.assertIn("只读", reason)
+        self.assertTrue(ok, reason)
         routes, _ = guard.registered_routes(legacy_root, legacy)
         self.assertEqual(routes, {"A"})
 

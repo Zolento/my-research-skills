@@ -21,7 +21,7 @@ Research Experience → Policy Hypothesis → Replay Evaluation → Controlled A
 
 1. **不改 Harness**：不动基础模型、推理协议、原生 Agent 调度、平台工具接口与权限模型。
 2. **不改科学架构**：R0—R14、八类 canonical 对象、Discovery/Assurance 双循环、四个语义入口、
-   16 个 Preset、Scheduler 八级硬优先级、PEIG/AALG、Evidence Qualification、预注册全部不变。
+   16 个 Preset、Scheduler 八级硬优先级、Evidence Qualification 全部不变。
 3. **不新增 canonical 对象或字段**：新增数据全部落 route 控制平面（telemetry / 派生存储）。
 4. **运行期不得自主改 Skill 源码**：`SKILL.md`、`references/`、`presets/`、`scripts/`、
    `templates/`、`schemas/`、`preset-registry.json`、`shared-contract.md`、
@@ -105,7 +105,7 @@ Skill-RSI 追加 `rsi_full` / `rsi_shadow` / `rsi_without_trajectory` / `rsi_wit
 - 保持探索下限的局部资源分配建议（`local_resource_allocation`，必须 `keep_exploration_floor: true`）
 
 不得改变：Scheduler 八级硬优先级、`EIG ÷ cost` 固定判定、执行门禁、Evidence Qualification、
-AALG 诊断预算、Research Contract、主研究锚点、GPU 授权、已冻结实验计划、核心评价标准。
+Research Contract、主研究锚点、已冻结实验计划、核心评价标准。
 
 ### 5.2 候选结构
 
@@ -135,8 +135,7 @@ PROPOSED → SHADOW → REPLAY_EVALUATED → BOUNDED_TRIAL → VALIDATED → ACT
 - 评价规则在候选生成前冻结（`policy/evaluation-rules.json`）：读取时**重算** digest 并与存储值
   比对，不一致即视为被改写（fail closed）；候选在生成时绑定该 digest，评价时再次核对。
 - 性能差异落在容差内或区间重叠时报告**不可区分**，不强行选胜者。
-- 回滚恢复上一有效策略、保留完整失败轨迹、不改既有实验结果、不重置 AALG 或其他预算、
-  不动 canonical Research State。
+- 回滚恢复上一有效策略、保留完整失败轨迹、不改既有实验结果、不动 canonical Research State。
 - **整个生命周期转换在策略存储锁内原子执行**：校验、追加、supersede 与快照是同一临界区，
   两个并发晋升不会产生两个 ACTIVE 或错误的 supersede。
 
@@ -332,7 +331,7 @@ BLOCK。用户自带正则（`op: regex`/`matches`）一律拒绝，避免 ReDoS
 也不能用「某策略在三个项目失败」去否证任何科学机制。
 2. **策略只能改策略。** 只允许调整探索算子偏好、菜单选择、同层动作排序、策略适用性、
 候选探索顺序与保留探索下限的局部分配；八级硬优先级、`EIG ÷ cost`、执行门禁、
-Evidence Qualification、AALG 预算、契约与锚点、GPU 授权、冻结实验计划一律不动。
+Evidence Qualification、契约与锚点、冻结实验计划一律不动。
 3. **运行期不得自主修改 Skill 源码。** 源码冻结与写入白名单按**规范化真实路径**判定；
 检测到修改立即 `HOLD`、写审计事件、停止应用策略，且**不自动修订源码**。
 **真实消费者（缺一不可）：** 晋升后的策略只经现有 `strategy_memory.strategy_decision()`

@@ -565,13 +565,14 @@ class TestSevereErrorsBlockWriteback(unittest.TestCase):
             states = sorted(project.route_dir.glob("*.json"))
             self.assertEqual([path.name for path in states], [cg.STATE_NAME])
 
-    def test_a_stale_scheduler_blocks_the_takeover(self):
+    def test_a_stale_scheduler_only_warns_during_the_takeover(self):
+        """v3.0：调度遥测不是门禁。陈旧只提示，接管照常完成。"""
         with tempfile.TemporaryDirectory() as temp:
             project = Project(pathlib.Path(temp))
             project.add_scheduler(version=3)
             code, _ = quiet(lh._take, project.state_path, project.root)
-            self.assertEqual(code, lh.EXIT_HARD)
-            self.assertFalse(project.cognition_dir.exists())
+            self.assertEqual(code, lh.EXIT_OK)
+            self.assertTrue(project.cognition_dir.exists())
 
     def test_a_corrupt_existing_index_blocks_rather_than_being_overwritten(self):
         with tempfile.TemporaryDirectory() as temp:

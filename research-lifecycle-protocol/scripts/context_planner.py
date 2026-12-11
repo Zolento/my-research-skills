@@ -96,7 +96,7 @@ NEVER_TRUNCATE: Tuple[str, ...] = (
 
 #: 阻断态：出现任一即不得进入执行。它们来自既有模块，本模块不重新判定。
 BLOCKING_STATES: Tuple[str, ...] = (
-    "MIGRATION_REQUIRED",
+    # v3.0：旧根是合法运行位置，MIGRATION_REQUIRED 不再是阻断态，只是提示可以迁移。
     "AMBIGUOUS_STORAGE_ROOT",
     "INVALID_STORAGE_ROOT",
     "MAINTENANCE_IN_PROGRESS",
@@ -437,14 +437,14 @@ def _skill_version(root: Path) -> Optional[str]:
     return None
 
 
-#: 预设 → 仍需执行器负责的门禁。**上下文精简不改变这些门禁。**
+#: 预设 → 仍需执行器负责的检查。**上下文精简不改变这些检查。**（v3.0 已无执行许可门禁）
 GATES: Dict[str, Tuple[str, ...]] = {
     "start-project": ("rlp_paths.py", "state_check.py"),
-    "research-loop": ("state_check.py", "experiment_execute.py", "evidence_outcome.py"),
+    "research-loop": ("state_check.py", "domain_profile.py"),
     "paradigm-escape": ("structure gate: state_check.py",),
     "research-audit": ("structural_equivalence_check.py", "state_check.py"),
-    "evidence-conflict-repair": ("evidence_outcome.py", "state_check.py"),
-    "experiment-failure-recovery": ("experiment_execute.py",),
+    "evidence-conflict-repair": ("state_check.py", "domain_guard.py"),
+    "experiment-failure-recovery": ("state_check.py",),
     "stagnation-breaker": ("insight_to_method.py", "state_check.py"),
     "memory-consolidation": ("cognition.py",),
     "strategy-evolution": ("policy_evolution.py",),
@@ -702,7 +702,7 @@ def selftest(verbose: bool = False) -> Dict[str, Any]:
 
     # 阻断态
     blocked = plan(entry="continue-research", preset_id="research-loop", root=root,
-                   authorization="execute", blockers=["MIGRATION_REQUIRED"])
+                   authorization="execute", blockers=["MAINTENANCE_IN_PROGRESS"])
     expect("plan: 阻断态使 can_proceed 变假", blocked["can_proceed"] is False)
     unknown = plan(entry="continue-research", preset_id="research-loop", root=root,
                    authorization="execute", blockers=["SOMETHING_ELSE"])

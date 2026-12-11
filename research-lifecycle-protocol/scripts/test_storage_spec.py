@@ -66,8 +66,10 @@ class TestNoLegacyRuntimeDefaults(unittest.TestCase):
         self.assertIn(".research-lifecycle-protocol", text)
         self.assertIn("DI-3", text)
         self.assertIn("DI-7", text)
-        # the canonical-state invariant names the new root, not the old one
-        self.assertIn(".research-lifecycle-protocol/routes/<route>/", text)
+        # canonical state 的路径写死在新根下；旧根只作为「旧项目继续用」的备选出现
+        self.assertIn(".research-lifecycle-protocol/routes/", text)
+        self.assertIn("routes/<route>/research-state.json", text)
+        self.assertIn("两者都不需要迁移", text)
 
     def test_identity_doc_defines_the_storage_policy(self):
         text = (ROOT / "references" / "identity-and-compatibility.md").read_text(

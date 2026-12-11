@@ -87,13 +87,14 @@ A001 field-map
 
 ## 3. Experiments
 
-> **XID 是实验的唯一注册号。** 入口指向 `experiments/<R>/<XID>/README.md`。
-> 结果摘要指向 `results/<R>/<XID>/summary.md`。
+> **实验编号 `X<n>` 是实验的唯一注册号**（例如 `X73`，路线字母不进入编号）。
+> 入口指向 `experiments/<R>/<XID>/README.md`，结果摘要指向 `results/<R>/<XID>/summary.md`，
+> 逐次运行记录由 `results/<R>/<XID>/runs/*/run.json` 汇总。
 > 这里只登记资产，不写当前状态。
 
-| XID | Question | 状态 | 结果 | 入口 |
+| 编号 | Question | 状态 | 结果 | 入口 |
 |---|---|---|---|---|
-| `X021` | | | | `experiments/<R>/X021-<slug>/README.md` |
+| `X73` | | | | `experiments/<R>/X73-<slug>/README.md` |
 
 ---
 

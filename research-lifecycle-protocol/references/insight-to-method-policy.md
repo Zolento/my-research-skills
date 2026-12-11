@@ -27,7 +27,7 @@
 | **A. Insight Readiness** | 六项判据的就绪结论 + 机制是「已验证/仍是假设/无法形成干预」 | 由 `hypotheses[]`（`statement`/`operator`/`intervention_axis`/`falsifier`/`nearest_prior`/`novelty_source`）与 `uncertainties[].cheapest_discriminating_test` 派生；不自建事实源 |
 | **B. Method Synthesis** | 2—3 种有**实质差异**的干预方案 + 七项对比 | `hypotheses[].method`（R3/R6 已拥有该集合）|
 | **C. Method Design Contract** | 15 个必填字段（`problem_ref`…`evidence_status`） | `experiments[].preregistration.method_contract`（R8 的既有冻结机制）+ 决策记录 |
-| **D. Minimal Intervention Test** | 预注册指标/判据/停止条件 + 公平性核验 | R8 登记 `planned` 实验；PEIG / AALG / 预算 / 人工审批门禁**不变** |
+| **D. Minimal Intervention Test** | 写明的指标/判据/停止条件 + 公平性核验 | R8 登记 `planned` 实验；既有证据门禁与人工审批**不变** |
 | **E. Method Development Loop** | 设计→实现→有效性→消融→公平对比→泛化→贡献 | 每轮必须回答「方法真的变了吗 / 哪项新证据支持它 / 是否更接近主锚点 / 继续还是终止」|
 
 **边界与禁止项：**
@@ -57,7 +57,7 @@
 
 **运行时落点：** `scripts/insight_to_method.py`（readiness/synthesis/contract/minimal-test/progress/
 anchor）；Loop 在**所有硬门禁之后**咨询它（`preset_router._loop_step` 末尾、`stagnation-breaker`），
-因此它**不会**越过完整性、未决攻击、失效传播、PEIG/AALG、预算或人工审批；
+因此它**不会**越过完整性、未决攻击、失效传播或人工审批；
 `references/phase-r9-r11-experiment-loop.md` §3.1 与 §4 给出可执行规则与 `method_synthesis` 动作类型。
 
 **决策完整性（第十三轮，机械可校验）：**

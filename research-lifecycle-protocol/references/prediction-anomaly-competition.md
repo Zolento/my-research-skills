@@ -170,7 +170,7 @@ fields. The block lists every sub-check with its verdict:
 | `PQ4` | does the packet pass the **whole** authoritative observation validator — `schema` id, required fields, field types, outcome list, ids, and every source bound to exactly `{kind, location, content, digest}` with `digest == digest(content)`? | blocking |
 | `PQ5` | does the branch selection trace to the frozen raw observation? | blocking |
 | `PQ6` | is the packet bound to an existing experiment? | blocking |
-| `PQ7` | are the execution and the experiment receipt terminal (`completed`/`failed`, `done`/`failed`, `result_at_state_version` present)? | diagnostic |
+| `PQ7` | are the execution and the experiment both terminal (`completed`/`failed`, `done`/`failed`, `result_at_state_version` present)? | diagnostic |
 | `PQ8` | does the freeze precede the result, with no post-hoc amendment, and is its recorded `freeze_digest` complete (`PC4` rewrite / `PC5` unverifiable freeze)? | diagnostic (blocking for a post-hoc amendment or an unverifiable freeze) |
 
 A **blocking** failure yields `INSUFFICIENT_PROVENANCE` / `NO_INFERENCE`; a **diagnostic**
@@ -347,7 +347,7 @@ check names the single missing step (`PC11`):
 | `IC1` | an explicit `novel_prediction.experiment_ref` equal to the experiment of `ref`, `refs.experiments` containing it, and at least one claim/hypothesis reference |
 | `IC2` | the referenced claim is not `contradicted`/`killed` and every referenced object is `valid` — the display class cannot outrun `claims[].status` or `validity` |
 | `IC3` | the card carries the prediction–observation packet for **that** prediction with a matching `observation_digest`, and the unified gate qualifies it with verdict `PREDICTION_HELD` (in branch mode, on the selected branch) |
-| `IC4` | a consistent R9.O receipt for the same experiment: `POSITIVE_EVIDENCE`, `verification_tier ≥ T2`, and a `positive` + `identification: PASS` update for one of the referenced targets |
+| `IC4` | a consistent R9.O outcome analysis (`experiments[].outcome_analysis`) for the same experiment: `POSITIVE_EVIDENCE`, `verification_tier ≥ T2`, and a `positive` + `identification: PASS` update for one of the referenced targets |
 | `IC5` | canonical evidence at `T2` or above, `Observed`/`Supported`, `valid`, **covering** the claimed boundary (see §6.1), bound to that experiment, **bound to that prediction** (§6.2), `supports` one of the referenced mechanisms, contradicts none |
 | `IC6` | an `assurance[]` entry with `attack_type: structural-equivalence`, tier ≥ `T1`, a real `discriminating_test`, a valid `validity`, whose `audit_ref` resolves to a SENA artifact that passes `structural_equivalence_check` and whose `verdict` is neither `equivalent`/`subsumed-by-prior`/`reframing-only`/`uncertain` nor about a different candidate |
 
@@ -423,8 +423,8 @@ Exit codes: `0` pass, `1` argument error, `3` hard violation, `4` environment.
 - [ ] A missing source, a digest mismatch or an unfrozen branch selection leaves
       `evidence_eligible: false` (`PQ1`—`PQ8`), not merely a diagnostic.
 - [ ] An insight is certified only with a qualified adjudication of *its own* prediction, an
-      R9.O receipt in the supporting direction, bound evidence and an audit whose result is
-      known.
+      R9.O outcome analysis in the supporting direction, bound evidence and an audit whose
+      result is known.
 - [ ] Repeated empty diagnosis changed the behaviour instead of producing another explanation.
 - [ ] No insight card certifies its own novelty or evidence support.
 - [ ] `V1`—`V24` and the R10/R14 enums are unchanged.
