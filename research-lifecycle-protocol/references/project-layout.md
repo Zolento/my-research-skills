@@ -12,7 +12,7 @@ XID 注册、`docs/decisions/` 决策记录、路由注册表与 Git 边界。
 
 | 世界 | 落点 | 回答 |
 |---|---|---|
-| Research World | `.research-lifecycle-protocol/routes/<R>/research-state.json` | 我们目前认为世界是什么样 |
+| Research World | `<控制根>/routes/<R>/research-state.json`（新项目 `.research-lifecycle-protocol/`，旧项目 `.research-idea-pipeline/`） | 我们目前认为世界是什么样 |
 | Human Knowledge | `README` / `STATUS` / `INDEX` / `docs` | 人应该怎样理解现在的研究 |
 | Experimental World | `experiments` / `results` / `logs` / `checkpoints` | 实际做过什么、观察到什么 |
 | Implementation | `src` / `scripts` / `configs` | 怎样把实验运行出来 |
@@ -22,17 +22,18 @@ XID 注册、`docs/decisions/` 决策记录、路由注册表与 Git 边界。
 
 ---
 
-## 0. 四层分工：谁拥有什么（最高优先级）
+## 0. 载体分工：谁拥有什么（最高优先级）
 
-**开工前第一件事：读项目根 `AGENTS.md`（若存在），并跑一次路径审计。**
-但「读它」不等于「它是规则的来源」。v2.4.0 起，四层各管一件事，不得互相代写：
+**开工前读项目根 `AGENTS.md`（若存在），按其约定与写入范围工作。** 目录审计按需执行，
+不是每次科研前的固定步骤。v2.4.0 起，各载体各管一件事，不得互相代写：
 
-| 层 | 载体 | 只管 | 不得承载 |
-|---|---|---|---|
-| **执行边界** | 项目根 `AGENTS.md` | 入口、写入范围、文件归属、交付检查、项目事实 | R 阶段流程、state schema、证据等级、指标公式 |
-| **科研生命周期** | 本 Skill（`SKILL.md` + `references/`） | R0—R14、state、证据资格、审查与决策纪律 | 某个项目的路径与服务器事实 |
-| **具体实验** | 项目契约 + 冻结配置 | 数据划分、判据、算力开销、指标实现 | 跨项目通用规则 |
-| **目录合规** | [`scripts/layout_guard.py`](../scripts/layout_guard.py) | DI-1—DI-8 的机械判定 | 科学有效性（不是它的职责） |
+| 载体 | 职责 |
+|---|---|
+| 项目根 `AGENTS.md` | 项目长期协作骨架、工程约定、目录与文件归属、执行边界、用户指定的长期约束与具体项目配置 |
+| RLP Skill（`SKILL.md` + `references/`） | 科研生命周期、科研方法、研究知识与科研决策 |
+| 项目协议与配置 | 具体科学条件和实验设置 |
+| 项目原生执行系统 | 实验执行与资源管理 |
+| [`scripts/layout_guard.py`](../scripts/layout_guard.py) | 路径、文件归属和目录结构检查 |
 
 **为什么必须这样分：** v2.3.1 之前，`AGENTS.md` 既是项目事实的载体，又是本文件规则的副本，
 而优先级规则让副本胜出 —— 于是 DI-1—DI-8 在每个有 `AGENTS.md` 的项目里都退化为建议。
@@ -45,12 +46,16 @@ XID 注册、`docs/decisions/` 决策记录、路由注册表与 Git 边界。
 |---|---|
 | 用户当前指令 | 最高 |
 | 已冻结实验协议 | 高于本文件默认布局 |
-| `AGENTS.md` 声明的布局与写入范围 | 高于本文件默认布局 |
+| `AGENTS.md` 声明的布局、写入范围与用户约束 | 高于本文件默认布局 |
 | **RLP 状态转换、证据资格、科学判定** | **不受上述顺序影响**；`AGENTS.md` 不能豁免 |
-| `AGENTS.md` 与本文件**重复记述同一条规则** | 视为 `AGENTS.md` 的内容错误：删副本，留指针 |
 
-`AGENTS.md` 里能改的只有「这个项目把东西放哪、谁可以写」；不能改的是「claim 状态怎么升、
-证据要什么资格、实验要不要预注册」。
+`AGENTS.md` 是项目长期协作骨架，负责工程约定、目录与文件归属、执行边界、用户指定的长期约束及
+具体项目配置。它不承载 RLP 的科研方法与研究知识，也不能改变科学正确性、证据真实性与用户明确
+要求。
+
+**去重是文档设计原则，不是合规门禁。** `AGENTS.md` 与本文件重复表述同一条规则时，优先保留权威
+载体、在 `AGENTS.md` 留指针，而不是据此判违规或阻止科研。`layout_guard.py` 只查路径、文件归属与
+目录结构，不判断科学有效性，也不是实验执行许可。
 
 ### 0.2 `AGENTS.md` 的内容边界与使用
 
@@ -61,8 +66,9 @@ RLP 规范入口 + 用户指定的长期约束 + 具体项目配置**。它供�
 - **采用方式**：新项目直接复制为根 `AGENTS.md`；已有项目采用新版是可选动作，**不触发迁移、
   不覆盖、不要求重写**；Skill 升级不要求已有项目同步重写。模板在新建项目、用户明确要求更新
   协作规范或需要参考项目组织方式时使用。
-- **内容边界**：只写长期约定、工程规范、科研正确性要求、用户硬约束与项目事实。RLP 已管理的
-  规范（R 阶段、state schema、证据等级、指标公式）通过入口引用，不在 `AGENTS.md` 重复维护。
+- **内容边界**：只写长期约定、工程规范、目录与文件归属、执行边界、用户硬约束与项目事实。它
+  **不干预具体科研方法、论文工作与验证策略**；RLP 已管理的规范（R 阶段、state schema、证据等级、
+  指标公式）通过入口引用，不在 `AGENTS.md` 重复维护。
 - **无体积限制**：`AGENTS.md` 不设字节、行数、章节数或 Token 上限，也不设体量豁免；质量由
   内容的必要性、正确性、清晰度与可执行性决定，再长也不产生违规或告警。历史
   `agents_warn_bytes` / `agents_max_bytes` 配置保持可读，但不参与任何判定，无需迁移。
@@ -94,7 +100,7 @@ manifest、收据都不是登记条件（v3.0 已废弃）。
 模式必须窄（`paper/*.tex` 可以；`**/*.md`、`*.md`、绝对路径、`../`、`dataset/*`
 一律被拒绝，退出码 4），必须写授权人与理由。**宽模式等于关掉保护。**
 
-**这只是路径检查。** 它不判断科学有效性、不判断证据资格、不做沙箱隔离。
+**这只是路径检查。** 它不判断科学有效性、不判断证据资格、不做沙箱隔离，也不是实验执行许可。
 科学有效性与证据资格仍归 `state_check.py` 与证据资格检查器。
 
 MRI 重建项目启动时须将[MRI 训练硬约束](../domain-profiles/mri-reconstruction/training-policy.md)
@@ -104,18 +110,23 @@ MRI 重建项目启动时须将[MRI 训练硬约束](../domain-profiles/mri-reco
 
 ## 0.0.1 DSH Research Mesh 团队 worktree 模式
 
+**职责分工：** RLP 负责科研生命周期、长期研究知识、科学分析与科研决策。DSH Research Mesh 与
+项目原生执行系统负责 Agent 协作、worktree、进程管理、GPU 资源协调、任务分配与执行。**RLP 不充当
+额外的资源调度系统。**
+
 **协作契约：** `dsh-research-mesh/mesh-collaboration@1`。仅在用户已授权启用 Mesh 时适用；不自动建组、启动实验或扩大资源范围。
 
-- canonical checkout 是单开会话和 RSI 状态的项目根；每个 Mesh group 使用仓库外的 `mesh/<group>` Git worktree。controlDir/worktreesDir 均在仓库外，整仓项目显式配置 `sourceDir: .`。
-- worktree 是临时分支检出，不是 route 副本；从已核对的 commit 创建，默认基线为 HEAD。stash 不会把未提交代码带入 worktree，不擅自 stash 他人改动。
-- worker 显式读取 canonical 绝对路径 `.research-lifecycle-protocol/routes/<R>/research-state.json`，不写该状态。Git 自然检出的 tracked state 仅是基线快照，不另立权威，也不将其作为当前研究状态。
-- worker 只写分配的 worktree 与产物路径；协调者串行预留 route/XID，按 group/run 隔离输出。共享 store 软链接不提供写隔离，必须核对真实输出路径。
-- 共享索引与 canonical state 由指定 RSI 单写者维护；接收 worker 的 artifact/outcome 时核对基线 state_version，审核并确认证据自洽后回写。Mesh successor copy 不等于 canonical 已提交。
-- 同时核对 Mesh GPU lease、RSI scheduler 和实际进程；lease 不是系统锁，不假定两层调度已自动同步。单开与团队不得冲突占用同 GPU/实验。
+- canonical checkout 唯一：它是单开会话与 RLP 状态的项目根；每个 Mesh group 使用仓库外的 `mesh/<group>` Git worktree。controlDir/worktreesDir 均在仓库外，整仓项目显式配置 `sourceDir: .`。
+- worktree 是临时协作工作区，不是 route 副本；从已核对的 commit 创建，默认基线为 HEAD。stash 不会把未提交代码带入 worktree，不擅自 stash 他人改动。
+- worker 只写分配的 worktree 与产物路径；按 group/run 隔离输出，预留 route/XID 时避免编号与结果路径冲突。共享 store 软链接不提供写隔离，必须核对真实输出路径。
+- worker 显式读取 canonical 绝对路径下的控制根 `routes/<R>/research-state.json`（新项目 `.research-lifecycle-protocol/`，旧项目 `.research-idea-pipeline/`），不写该状态。Git 自然检出的 tracked state 仅是基线快照，不另立权威，也不将其作为当前研究状态。
+- 共享索引与 canonical state 由指定单写者维护，做并发写入保护；接收 worker 的 artifact/outcome 时审核并确认证据自洽后回写。Mesh successor copy 不等于 canonical 已提交。
+- 资源协调由 Mesh 自身机制负责；同时核对真实 GPU 占用与实际进程。lease 不是系统锁，不假定调度层已自动同步。单开与团队不得冲突占用同 GPU/实验。
 - review worktree 提交及产物后再决定合并/摘回；清理前保存证据，不重置失败、资源记录或历史记录。
 - 明确实际加载的 Skill 路径与版本；使用开发版时显式配置 `rsi.skillPath`，不能把默认发现的安装副本当作开发分支。
+- 不因 scheduler 缺失、过期或状态不一致而阻止正常 Mesh 协作与实验执行。历史 scheduler 文件保留，不迁移、不删除。
 
-linked worktree 不得作为新项目重新 Bootstrap。未启用 Mesh 时，本节不改变普通 RSI 流程；详细派遣入口见 [../SKILL.md](../SKILL.md) §3.1。
+linked worktree 不得作为新项目重新 Bootstrap。未启用 Mesh 时，本节不改变普通 RLP 流程；派遣与资源入口按 Mesh 插件文档与项目原有流程执行。
 
 ## 0.1 八条目录 invariant（**硬规则，冻结**）
 
@@ -150,7 +161,7 @@ linked worktree 不得作为新项目重新 Bootstrap。未启用 Mesh 时，本
 
 ```text
 <项目根目录>/
-├── AGENTS.md                    # 共享契约：布局、命名、公用部分规范（最高优先级）
+├── AGENTS.md                    # 项目长期协作骨架：工程约定、目录与文件归属、执行边界
 ├── README.md                    # ★ 根级：项目是什么（研究问题、路线列表、怎么跑）
 ├── INDEX.md                     # ★ 根级：路线总表投影（Route | Goal | Status | Thesis | Blocker）
 │
@@ -593,7 +604,8 @@ anchor_hash: null           # 仅 type: anchor：正文内容哈希（sha256sum 
   - `research-state.json`、原始 JSON、state 片段；
   - 日志、traceback、CUDA / 环境报错原文；
   - 子代理的原始评审件（原始件属中间产物，见 §6.1）。
-  **机器状态放 `.research-lifecycle-protocol/routes/<R>/`，日志放 `logs/`，
+  **机器状态放 `<控制根>/routes/<R>/`（新项目 `.research-lifecycle-protocol/`，
+  旧项目 `.research-idea-pipeline/`），日志放 `logs/`，
   正文只放结论与依据。**
 - ❌ 禁止只有标题没有内容的空壳文档。
 - ❌ **禁止为了过 linter 而删情态**：「可能 / 初步 / 倾向于」承载置信度，是内容不是修饰
@@ -796,7 +808,7 @@ STATUS 必须自动或半自动生成，不得成为新的人工 truth source。
 | `shared/` | 按 `AGENTS.md` 规定；无规定时默认**只在明确需要时改**，改前先读 |
 | `docs/refs/` | 追加式写入；缓存文件名由 query hash 决定，天然不冲突 |
 | `docs/refs/index.json` | **单写者**：PDF 索引是整文件重写，同一时刻只允许一个成员重建（`refs_index.py`） |
-| `.research-lifecycle-protocol/routes/<R>/research-state.json` | **单写者**：整文件就地覆盖，改动前先读 |
+| `<控制根>/routes/<R>/research-state.json` | **单写者**：整文件就地覆盖，改动前先读（控制根见 DI-3） |
 
 > **序号分配与 INDEX 更新必须串行进行**：先读取现有最大序号 / 当前 INDEX 内容，
 > 再写入新文件与新行。并发时由 Lead（或指定的单写者）统一执行这两步。
@@ -814,8 +826,8 @@ STATUS 必须自动或半自动生成，不得成为新的人工 truth source。
 | 档 | 落盘位置 | 例 | 可否删除 |
 |---|---|---|---|
 | **交付物** | `routes/<R>/docs/`（扁平，**不分子目录**） | anchor / field-map / discovery / proposal / experiment-plan / result-analysis / narrative / review | 否（是路线资产） |
-| **中间产物** | `.research-lifecycle-protocol/routes/<R>/<被审ID>-r<NN>/` | 子代理**原始**评审件、草稿、检索原始结果 | 可（review 自带摘要） |
-| **机器状态** | `.research-lifecycle-protocol/routes/<R>/research-state.json` | **R1 常驻状态**（合法回写，不按阶段切分） | 否；保留版本与历史 |
+| **中间产物** | `<控制根>/routes/<R>/<被审ID>-r<NN>/` | 子代理**原始**评审件、草稿、检索原始结果 | 可（review 自带摘要） |
+| **机器状态** | `<控制根>/routes/<R>/research-state.json` | **R1 常驻状态**（合法回写，不按阶段切分） | 否；保留版本与历史 |
 | **实验注册** | `experiments/<R>/<XID>/` + `results/<R>/<XID>/` | 预注册、人可读摘要、指标（见 §6.3） | experiments 否 / results 视体积 |
 
 **所有文档产出按「交付物」列落盘；所有子代理原始件按「中间产物」列落盘。**
@@ -863,7 +875,7 @@ X73  ⟷  experiments/A/X73-identifiability/
      ⟷  results/A/X73/
      ⟷  logs/A/X73/
      ⟷  checkpoints/A/X73/
-     ⟷  .research-lifecycle-protocol/routes/A/experiments/X73/   # 可选
+     ⟷  <控制根>/routes/A/experiments/X73/   # 可选
 ```
 
 于是 `rg "X73"` 就把整个 provenance 找出来。
@@ -923,12 +935,12 @@ X73  ⟷  experiments/A/X73-identifiability/
 1. 建 `docs/{refs/{papers,cache/<source>}/,decisions/}`、`routes/`、`experiments/`、
    `results/`、`src/`、`scripts/`、`configs/`、`shared/`、
    `.research-lifecycle-protocol/{project,cache,runtime}/`
-   （后者还要放**中间产物**：`.research-lifecycle-protocol/routes/<R>/<被审ID>-r<NN>/`）。
+   （后者还要放**中间产物**：`<控制根>/routes/<R>/<被审ID>-r<NN>/`）。
 2. 生成空的 PDF 索引：`python3 scripts/refs_index.py --refs-dir docs/refs`（会写出
    `docs/refs/index.json`）。之后**每次增删 PDF 都要重跑**。
    若已有旧索引而 `--check` 报「缺少 pdfs 数组」→ 用 `--migrate`，**不要直接重建**（会丢旧字段）。
-3. 每条路线建 `routes/<R>/docs/`，并在 `.research-lifecycle-protocol/routes/<R>/` 放
-   **唯一** `research-state.json`（DI-3）。**`routes/<R>/` 内不建 `src/`**（DI-6）。
+3. 每条路线建 `routes/<R>/docs/`，并在 `<控制根>/routes/<R>/` 放
+   **唯一** `research-state.json`（DI-3；控制根见 §0.3 / DI-3）。**`routes/<R>/` 内不建 `src/`**（DI-6）。
 4. 建三件套与根级两文件（**都必需**）：
    - 根 `README.md`（项目总览）与根 `INDEX.md`（**路线总表投影**：
      `Route | Goal | Status | Thesis | Blocker`）。
@@ -944,15 +956,16 @@ X73  ⟷  experiments/A/X73-identifiability/
 5. 写 `.research-lifecycle-protocol/project/route-registry.json`（见 §8.1），
    每条路线记 `{name, path, status, primary, parent, forked_from}`。
 
-**每次开工前的契约检查（`AGENTS.md` + 路径检查）：**
+**开工前按需做的契约检查（`AGENTS.md` + 路径检查）：**
 
-0. **跑路径审计**：`python3 scripts/layout_guard.py audit`（存量项目首轮必跑）。
-   `block` 级违规当轮改正或登记窄例外；`warn` 级记入根 `INDEX.md` 的 Warnings 待处理。
-1. 读根 `AGENTS.md`（若存在）—— 只采纳它的**布局、写入范围与项目事实**；
-   它若复述了本文件的规则，以本文件为准，并把副本改成指针。
+1. 读根 `AGENTS.md`（若存在）——采纳其项目骨架、工程约定、目录与文件归属、执行边界、
+   用户长期约束与项目配置。它不承载 RLP 的科研方法与研究知识。
 2. **校验它引用的文件是否都存在**：逐个确认 `AGENTS.md` 里提到的路径。
-   **缺失项记入根 `INDEX.md` 的 Warnings**（悬空引用会让"按 AGENTS.md 办"直接失效）。
-3. 若 `AGENTS.md` 的**布局条款**与本路线锚定契约冲突，按 §0.1 的裁决处理：
+   **缺失项记入根 `INDEX.md` 的 Warnings**（悬空引用会让「按 `AGENTS.md` 办」直接失效）。
+3. **目录审计按需执行**（新项目、接管旧项目或布局发生变化时），不是每次科研前的固定步骤。
+   `block` 级违规当轮改正或登记窄例外；`warn` 级记入根 `INDEX.md` 的 Warnings。目录检查
+   只判路径，不是科研有效性判断，也不是实验执行许可。
+4. 若 `AGENTS.md` 的**布局或写入范围**与本路线锚定契约冲突，按 §0.1 的裁决处理：
    **布局可以让，科学判断不能让**；改锚点仍走锚点变更单，**不得用路线自述的 `core_goal` 抵消它**。
 
 **每次新增 / 替换 / 删除 PDF 时：**
@@ -966,8 +979,8 @@ X73  ⟷  experiments/A/X73-identifiability/
 **每次产出新文档时：**
 
 0. **判断它属于哪一档**（§6.1）：交付物 → `routes/<R>/docs/`；
-   **中间产物 → `.research-lifecycle-protocol/routes/<R>/`**；
-   机器状态 → `.research-lifecycle-protocol/routes/<R>/research-state.json`。
+   **中间产物 → `<控制根>/routes/<R>/`**；
+   机器状态 → `<控制根>/routes/<R>/research-state.json`。
    **不要为了塞中间产物而在 `docs/` 下建子目录。**
 1. 扫描 `routes/<R>/docs/` 里匹配 `^<路线字母>\d{3}-` 的文件名，取最大序号 +1。
 2. 按 `<ID>-<slug>.md` 命名创建（**`slug` 只取 §2.1 封闭枚举**；枚举外的派生物写
@@ -1178,7 +1191,7 @@ human docs contain knowledge-worthy events.
 `STATUS.md`、`INDEX.md` 三件套。**
 ```
 <项目根目录>/
-├── AGENTS.md              # 共享契约；存在则优先遵循
+├── AGENTS.md              # 项目长期协作骨架；按其约定与写入范围工作
 ├── README.md              # ★ 根级：项目总览（研究问题、路线列表、怎么跑）
 ├── docs/                  # ★ 跨路线共享区（不放路线文档）
 │   ├── refs/              # ★ 必需：参考文献库 papers/ cache/<source>/ index.json
@@ -1198,7 +1211,7 @@ human docs contain knowledge-worthy events.
 ├── experiments/A/<XID>/   # ★ 实验目录：想做什么（实验设计与意图）
 ├── results/A/<XID>/       # ★ 观察到什么（observation）
 ├── shared/                # 极小：无法归入 src/docs/configs 的多路线资产
-└── .research-lifecycle-protocol/routes/A/research-state.json   # 机器状态（不入 docs）
+└── <控制根>/routes/A/research-state.json   # 机器状态（新项目 .research-lifecycle-protocol/，旧项目 .research-idea-pipeline/；不入 docs）
 ```
 **八条硬性规则：**
 1. **文档按路线分离、各自扁平：** 产出放 `routes/<R>/docs/`，**该目录内不再按类型分子目录**。

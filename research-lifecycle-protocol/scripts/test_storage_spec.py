@@ -61,13 +61,14 @@ class TestNoLegacyRuntimeDefaults(unittest.TestCase):
             self.assertTrue((SCRIPTS / name).is_file(), f"{name} missing")
             self.assertTrue(reason)          # the allowlist itself is reviewed
 
-    def test_new_projects_bootstrap_documentation_uses_the_new_root(self):
+    def test_project_layout_documents_both_storage_roots_as_compatible(self):
         text = (ROOT / "references" / "project-layout.md").read_text(encoding="utf-8")
         self.assertIn(".research-lifecycle-protocol", text)
+        self.assertIn(".research-idea-pipeline", text)
         self.assertIn("DI-3", text)
         self.assertIn("DI-7", text)
-        # canonical state 的路径写死在新根下；旧根只作为「旧项目继续用」的备选出现
-        self.assertIn(".research-lifecycle-protocol/routes/", text)
+        # canonical state 用 <控制根> 表达，新根与旧根都作为兼容路径出现
+        self.assertIn("<控制根>/routes/", text)
         self.assertIn("routes/<route>/research-state.json", text)
         self.assertIn("两者都不需要迁移", text)
 

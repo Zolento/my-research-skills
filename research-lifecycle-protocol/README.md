@@ -104,7 +104,9 @@ the size of `AGENTS.md`.
 [`templates/AGENTS.project.md`](templates/AGENTS.project.md) is the formal project
 collaboration template. It is a general research engineering skeleton plus an entry point
 to RLP, user-supplied long-term constraints and project-specific configuration — not a copy
-of the RLP rulebook, and not a development rule for this skill.
+of the RLP rulebook, and not a development rule for this skill. It records long-term
+conventions, file ownership and execution boundaries; it does not prescribe research
+methods, paper writing or verification strategy.
 
 - **New project**: copy it to the project root as `AGENTS.md` and fill in §8.
 - **Existing project**: adopting the new template is optional; it triggers no migration,
