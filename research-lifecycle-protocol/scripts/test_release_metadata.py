@@ -39,10 +39,20 @@ class TestReleaseMetadata(unittest.TestCase):
 
         An installed skill (e.g. `~/.agents/skills/research-lifecycle-protocol`) has no repository
         root, and a release check must not fail there.
+
+        v3.0 起组件 README 只描述能力，不再重复发行号；发行号的权威位置是 SKILL.md
+        frontmatter、根 README、CHANGELOG 与 docs/releases/。因此「两边一致」在这里验的是
+        **不冲突**：组件 README 不得写一个与 SKILL.md 不同的发行号（历史事故正是两者
+        声明了不同版本），根 README 必须写出当前版本。
         """
         version = declared_version()
+        self.assertRegex(version, SEMVER)
         component_readme = (ROOT / 'README.md').read_text(encoding='utf-8')
-        self.assertRegex(component_readme, rf'v?{re.escape(version)}')
+        claimed = {match.lstrip('v') for match in
+                   re.findall(r'\bv?\d+\.\d+\.\d+\b', component_readme)}
+        self.assertEqual(claimed - {version}, set(),
+                         f'component README claims a version other than {version}: '
+                         f'{sorted(claimed - {version})}')
         root_readme = REPO / 'README.md'
         if root_readme.is_file():
             self.assertIn(f'当前为 **{version}**', root_readme.read_text(encoding='utf-8'))
@@ -72,8 +82,16 @@ class TestReleaseMetadata(unittest.TestCase):
         """Schema and protocol ids keep their own versioning and must not track the release."""
         registry = json.loads((ROOT / 'preset-registry.json').read_text(encoding='utf-8'))
         self.assertEqual(registry['schema_version'], '0.1')
-        outcome = (ROOT / 'references' / 'evidence-outcome-contract.md').read_text(encoding='utf-8')
-        self.assertIn('evidence-outcome-assurance@1', outcome)
+        # v3.0 删除了 evidence-outcome-contract.md；`...@1` 协议标识现在由
+        # references/identity-and-compatibility.md 冻结并解释：它是数据契约，不随发行号走。
+        identity = (ROOT / 'references' / 'identity-and-compatibility.md').read_text(
+            encoding='utf-8')
+        self.assertIn('research-idea-pipeline/research-state@1', identity)
+        self.assertIn('冻结为不透明协议标识', identity)
+        version = declared_version()
+        for protocol_id in re.findall(r'research-idea-pipeline/[a-z-]+@\d+', identity):
+            self.assertNotIn(version, protocol_id,
+                             f'a protocol id must not embed the release version: {protocol_id}')
 
     def test_the_release_tag_points_exactly_at_the_verified_release_commit(self):
         """A released tag must point **at** the verified release commit, not merely at an ancestor.

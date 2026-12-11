@@ -118,7 +118,7 @@
 ## R3. 双轨发现（**上下文隔离是硬规则**）
 
 生成或 reseed 前，读取 Failure Memory 中的 negative_knowledge 与 stop_rules，
-使用 [outcome constraints](evidence-outcome-analysis.md) 约束搜索空间。已被否证的 scoped
+使用 [outcome constraints](evidence-policy.md) 约束搜索空间。已被否证的 scoped
 hypothesis 不得换 ID 后静默恢复。保留 parents 与旧负知识，解释新 assumption、scope
 或判别证据改变了什么。执行规划还须通过 check-plan；写作不能覆盖这些科学约束。
 
@@ -554,12 +554,12 @@ R6: Recombine            才允许不同世界互相借东西
 
 1. **停止**继续 evolution —— 不得无限进化；
 2. 写 **telemetry**：`scheduler.json` 的 `operator_stats` 标 **stagnation**，
-   并计入 `recurring_failure_patterns`（见 [scheduler-policy.md](scheduler-policy.md) §4.1）；
+   并计入 `recurring_failure_patterns`（见 [phase-r9-r11-experiment-loop.md](phase-r9-r11-experiment-loop.md) §4.1）；
 3. 由 **scheduler** 决定下一步（`next_action_policy` 的 `paradigm_escape_if_stagnant`：
    reseed / 换算子 / 交 R7）；
 4. **只有能提炼成一个具体科学问题时**，才新增 `U<n>`。
 
-当前候选耗尽或诊断不再改变方法决定时，也应重选探索动作，见 [scheduler-policy.md](scheduler-policy.md) §3.1。
+当前候选耗尽或诊断不再改变方法决定时，也应重选探索动作，见 [phase-r9-r11-experiment-loop.md](phase-r9-r11-experiment-loop.md) §3.1。
 历史 niche 覆盖完整不代表当前没有停滞。
 方法瓶颈按 [phase-r2-r5-field-mapping-retrieval.md](phase-r2-r5-field-mapping-retrieval.md) §R5.1 补检索。
 使用交接线索生成或改造方法，不把文献碰撞当作生成前的 novelty 淘汰门。
@@ -580,7 +580,7 @@ R6: Recombine            才允许不同世界互相借东西
   **系统自己的行为**，而 `research-state.json` 只描述**世界**。
   因此全灭**写 telemetry**：`scheduler.json` 的 `operator_stats.by_operator[<算子>]`
   （`viable == 0` 且 `killed > 0` ⇒ `dormant: true`）与 `recurring_failure_patterns`，
-  **不进 `uncertainties[]`**（见 [scheduler-policy.md](scheduler-policy.md) §4.1）。
+  **不进 `uncertainties[]`**（见 [phase-r9-r11-experiment-loop.md](phase-r9-r11-experiment-loop.md) §4.1）。
 - **只有全灭暴露出一个独立的科学未知时，才新增 `U<n>`。** 例：淘汰过程发现
   「我们不知道这一结构是否满足 identifiability 条件」—— 那是科学未知，
   与「该算子本轮不灵」是两件事。

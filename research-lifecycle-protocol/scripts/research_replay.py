@@ -1390,7 +1390,7 @@ def _base_state(**overrides) -> Dict[str, Any]:
 def _packet(value: float = -0.8, validity: str = "VALID",
             experiment_id: str = "X1") -> Dict[str, Any]:
     content = f"落差变化 {value} dB（SYNTHETIC REPLAY FIXTURE）"
-    import evidence_outcome as eo
+    import records as eo
     return {
         "schema": pc.SCHEMA_OBSERVATION,
         "experiment_id": experiment_id,
@@ -1452,7 +1452,7 @@ def _tampered_source_packet() -> Dict[str, Any]:
 def _partial_packet() -> Dict[str, Any]:
     """Only the favourable frozen outcome is submitted."""
     content = "落差变化 -0.8 dB（SYNTHETIC REPLAY FIXTURE）"
-    import evidence_outcome as eo
+    import records as eo
     return {
         "schema": pc.SCHEMA_OBSERVATION,
         "experiment_id": "X1",

@@ -285,7 +285,29 @@ class TestNoSelfGrantedL3(L3Case):
         statuses = pe.latest_status(pe.load_records(self.state_path)[0])
         self.assertEqual(statuses["P-1"], "ACTIVE", statuses)
 
-    def test_a_tampered_approval_ledger_is_refused(self):
+    def test_a_broken_approval_record_chain_is_refused(self):
+        """v3.0 去掉了 HMAC 封签与 head，但 ``previous`` 摘要链仍必须校验。
+
+        v3.0 的批准是协议级人工记录，不是密码学证明。仍能被发现的是**链断裂**：
+        改写中间记录的 `previous` 会让后续记录不再衔接。
+        """
+        self.ready()
+        credential = self.credential()
+        self.approve(credential)
+        ledger = pe.approvals_dir(self.state_path) / "events.jsonl"
+        event = json.loads(ledger.read_text(encoding="utf-8").splitlines()[-1])
+        event["previous"] = "not-the-previous-digest"
+        ledger.write_text(json.dumps(event, ensure_ascii=False) + "\n", encoding="utf-8")
+        result = self.record(credential)
+        self.assertEqual(result["status"], "INVALID", result)
+        self.assertIn("PE15", result["codes"])
+
+    def test_a_tampered_approver_name_is_only_protocol_level(self):
+        """v3.0 删除了密码学封签：改写 approver 文本本身不再被检测为篡改。
+
+        这是有意的降级 —— 批准被明确标注为「协议级人工门，不是密码学证明」。
+        测试锁住这个诚实边界，而不是假装仍有防篡改能力。
+        """
         self.ready()
         credential = self.credential()
         self.approve(credential)
@@ -293,9 +315,10 @@ class TestNoSelfGrantedL3(L3Case):
         event = json.loads(ledger.read_text(encoding="utf-8").splitlines()[-1])
         event["approver"] = "someone-else"
         ledger.write_text(json.dumps(event, ensure_ascii=False) + "\n", encoding="utf-8")
-        result = self.record(credential)
-        self.assertEqual(result["status"], "INVALID", result)
-        self.assertIn("PE15", result["codes"])
+        self.assertEqual(self.record(credential)["status"], "VALIDATED")
+        stored = pe.approval_events(self.state_path)[-1]
+        self.assertEqual(stored["approver"], "someone-else")
+        self.assertIn("不是密码学证明", stored["verification_limit"])
 
 
 # ---------------------------------------------------------------------------

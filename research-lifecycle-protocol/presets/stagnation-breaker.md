@@ -6,18 +6,18 @@
 |---|---|
 | preset id | `stagnation-breaker` |
 | 顶层入口 | `continue-research` |
-| 执行授权 | `decision_only`（权限层 `advisory`）|
+| 执行方式 | 直接运行（无需授权）|
 | registry trigger | `event_or_manual` |
 | 分组 / 优先级 | `recovery` / 70（越小越优先）|
 | 协议来源 | 提供版 `presets/stagnation-breaker.md` 正文 + 本仓库 9 节契约 |
 
 ## 1. 意图与入口
 
-连续有效闭环无独立预测/科学决策变化、候选结构指纹重复、AALG 诊断预算耗尽，或由运行轨迹观察到重复诊断。单次负结果不足以触发。
+连续有效闭环无独立预测/科学决策变化、候选结构指纹重复、诊断反复而无新信息，或由运行轨迹观察到重复诊断。单次负结果不足以触发。
 
 - 中文意图：停滞诊断 + 动作选择器：选出一个能改变决策的最小干预，或明确停手
 - English intent: diagnose stagnation and choose the smallest decision-changing intervention
-- 入口 `continue-research`；授权 `decision_only`；共同约束见 [shared-contract.md](../shared-contract.md)。
+- 入口 `continue-research`；执行无需授权；共同约束见 [shared-contract.md](../shared-contract.md)。
 
 ## 2. 触发条件
 
@@ -25,7 +25,7 @@
   - 连续零信息增益诊断
   - 同构候选/重复归因
   - 判别力缺失
-- 自动触发（`recover`，需先过防重入守卫）：信号 `stagnation`, `pseudo_progress`；前提：stagnation_detected；冷却 2 轮；每指纹上限 2 次。
+- 自动触发（`recover`，需先过防重入守卫）：信号 `stagnation`, `pseudo_progress`；前提：stagnation_detected。同一失败可以自由重试；只有反复失败且无新信息时才建议换方法。
 - registry 声明：`event_or_manual`；自然语言示例：「一直在重复归因」、「检查是不是陷入局部最优」、「detect scientific stagnation」
 - 不触发的情形：显式否定、意图歧义、只陈述问题而无执行请求（先只读诊断并要求确认）。
 
@@ -42,8 +42,8 @@
 - 禁止：
   - 仅凭一次负结果判定理论失败
   - 生成新解释来抢救旧机制
-  - 刷新诊断预算
-- 共同硬边界见 `shared-contract.md`：canonical state 是唯一科学事实、只读请求不得触发执行、工程故障不得写成否证、AALG/PEIG/容量与公平对照优先于 Preset、不得自行授权 GPU 或发布。
+  - 更新诊断重点
+- 共同硬边界见 `shared-contract.md`：canonical state 是唯一科学事实、只读请求不得触发执行、工程故障不得写成否证、容量与公平对照优先于 Preset；执行不需要授权，对外发布仍需用户同意。
 
 ## 5. 复用的阶段、脚本与检查器
 
@@ -109,5 +109,5 @@
 
 - 机器可读停止条件：
   - 结构性不可区分且与决策无关（记录边界并停）
-- 失败处理：无法继续时 `HOLD`（退出码 4）并说明 `hold_reason`；不重复检查、不放宽门禁。
-- 恢复条件：状态变化后可再次尝试；同一指纹超过上限即交人裁决。
+- 失败处理：无法继续时 `HOLD`（退出码 4）并说明 `hold_reason`；不重复检查、不放宽科学判据。
+- 恢复条件：状态变化后可再次尝试；同一失败连续多次没有新信息时，建议重新设计而不是继续重试

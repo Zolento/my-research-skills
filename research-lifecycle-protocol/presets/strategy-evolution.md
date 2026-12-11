@@ -6,18 +6,18 @@
 |---|---|
 | preset id | `strategy-evolution` |
 | 顶层入口 | `continue-research` |
-| 执行授权 | `strategy_update`（权限层 `strategy`）|
+| 执行方式 | 直接运行（无需授权）|
 | registry trigger | `manual_or_scheduled` |
 | 分组 / 优先级 | `evolution` / 80（越小越优先）|
 | 协议来源 | 提供版 `presets/strategy-evolution.md` 正文 + 本仓库 9 节契约 |
 
 ## 1. 意图与入口
 
-利用历史研究表现调整探索算子及下一动作选择，不改变科学证据与硬门禁。
+利用历史研究表现调整探索算子及下一动作选择，不改变科学证据与硬判据。
 
 - 中文意图：用预测/干预的历史成效更新既有授权的策略记忆与探索建议，并证明下一轮推荐发生可观察变化
 - English intent: update authorised strategy memory from history and prove the next recommendation changes
-- 入口 `continue-research`；授权 `strategy_update`；共同约束见 [shared-contract.md](../shared-contract.md)。
+- 入口 `continue-research`；执行无需授权；共同约束见 [shared-contract.md](../shared-contract.md)。
 
 ## 2. 触发条件
 
@@ -25,7 +25,7 @@
   - 同一算子/菜单累计失败
   - 预测-干预校准偏差
   - 策略修订间隔到达
-- 自动触发（`recover`，需先过防重入守卫）：信号 `evolution_due`；前提：operator_history_present；冷却 1 轮；每指纹上限 2 次。
+- 自动触发（`recover`，需先过防重入守卫）：信号 `evolution_due`；前提：operator_history_present。同一失败可以自由重试；只有反复失败且无新信息时才建议换方法。
 - registry 声明：`manual_or_scheduled`；自然语言示例：「根据历史结果改进探索策略」、「让策略记忆真正影响下一轮决策」、「evolve exploration strategy」
 - 不触发的情形：显式否定、意图歧义、只陈述问题而无执行请求（先只读诊断并要求确认）。
 
@@ -41,9 +41,9 @@
   - 记录改变量
 - 禁止：
   - 改 Research Contract/锚点
-  - 改证据门禁或 skill 源码
+  - 改证据判据或 skill 源码
   - 永久封禁算子
-- 共同硬边界见 `shared-contract.md`：canonical state 是唯一科学事实、只读请求不得触发执行、工程故障不得写成否证、AALG/PEIG/容量与公平对照优先于 Preset、不得自行授权 GPU 或发布。
+- 共同硬边界见 `shared-contract.md`：canonical state 是唯一科学事实、只读请求不得触发执行、工程故障不得写成否证、容量与公平对照优先于 Preset；执行不需要授权，对外发布仍需用户同意。
 
 ## 5. 复用的阶段、脚本与检查器
 
@@ -93,7 +93,7 @@
 
 1. 汇集可信的操作者表现：可区分预测、有效干预、无效诊断、结构重复、证据质量、成本。限制于相同或可比的问题结构，不以自评创新分替代反馈。
 2. 复用现有 Strategy Memory 生成有 provenance 的候选策略更新，并保留 exploration floor、失效范围和重新激活条件。
-3. 检查当前 Scheduler 是否有实际消费建议的 Strategy Decision Adapter：只能在同等合法、同等硬优先级的动作中调整顺序，不允许改 AALG、锚点、预算或证据规则。
+3. 检查当前 Scheduler 是否有实际消费建议的 Strategy Decision Adapter：只能在同等合法、同等硬优先级的动作中调整顺序，不允许改锚点或证据规则。
 4. 若有 adapter，比较**相同** state_version、合法动作集合、固定规则下 with-memory / without-memory 的行动排序或选择；记录 baseline、applied、decision_changed、dispatch_status 与不变原因。
 5. 若没有 adapter，**必须明确输出 `recommendation_only`，不得声称 L2 实际策略进化**；提出消费接口的工程缺口，但不能伪造 `strategy_applied=true`。
 6. 候选策略只有经独立 Replay/对照验证才可声称带来科研能力改进；实际策略应用不等于 Insight 增益。
@@ -146,5 +146,5 @@ L1 建议、L2 实际调度影响证据、L3 独立效果证据，分别标记 v
 - 机器可读停止条件：
   - 无可信历史（NO_CHANGE）
   - 改变会越过证据标准（拒绝）
-- 失败处理：无法继续时 `HOLD`（退出码 4）并说明 `hold_reason`；不重复检查、不放宽门禁。
-- 恢复条件：状态变化后可再次尝试；同一指纹超过上限即交人裁决。
+- 失败处理：无法继续时 `HOLD`（退出码 4）并说明 `hold_reason`；不重复检查、不放宽科学判据。
+- 恢复条件：状态变化后可再次尝试；同一失败连续多次没有新信息时，建议重新设计而不是继续重试

@@ -6,7 +6,7 @@
 |---|---|
 | preset id | `experiment-failure-recovery` |
 | 顶层入口 | `continue-research` |
-| 执行授权 | `engineering_recovery`（权限层 `derived`）|
+| 执行方式 | 直接运行（无需授权）|
 | registry trigger | `event_or_manual` |
 | 分组 / 优先级 | `recovery` / 50（越小越优先）|
 | 协议来源 | 提供版 `presets/experiment-failure-recovery.md` 正文 + 本仓库 9 节契约 |
@@ -15,15 +15,15 @@
 
 OOM、NaN、异常退出、数据解码失败、训练崩溃、作业失联或硬件故障。
 
-- 中文意图：区分工程故障与科学否定：先修工程，再按既有授权重发执行收据；不得把工程故障写成假设否证
+- 中文意图：区分工程故障与科学否定：先修工程，再按既有授权重新运行；不得把工程故障写成假设否证
 - English intent: separate engineering failure from scientific refutation and repair the run
-- 入口 `continue-research`；授权 `engineering_recovery`；共同约束见 [shared-contract.md](../shared-contract.md)。
+- 入口 `continue-research`；执行无需授权；共同约束见 [shared-contract.md](../shared-contract.md)。
 
 ## 2. 触发条件
 
 - 适用条件：
   - 存在工程类失败（implementation/optimization/data/protocol/measurement/evaluation/baseline/power/identifiability）
-- 自动触发（`recover`，需先过防重入守卫）：信号 `engineering_failure`；前提：engineering_failure_present；冷却 1 轮；每指纹上限 2 次。
+- 自动触发（`recover`，需先过防重入守卫）：信号 `engineering_failure`；前提：engineering_failure_present。同一失败可以自由重试；只有反复失败且无新信息时才建议换方法。
 - registry 声明：`event_or_manual`；自然语言示例：「训练 OOM 了」、「实验 NaN 了，检查并恢复」、「recover failed experiment」
 - 不触发的情形：显式否定、意图歧义、只陈述问题而无执行请求（先只读诊断并要求确认）。
 
@@ -36,20 +36,17 @@ OOM、NaN、异常退出、数据解码失败、训练崩溃、作业失联或�
 
 - 允许：
   - 诊断故障类别
-  - 修好后经 PEIG/AALG 重新授权执行
+  - 修好后修好后直接重跑
 - 禁止：
   - 把 OOM/NaN 当作科学否证
   - 无限重启同一实验
-  - 跳过执行授权
-- 共同硬边界见 `shared-contract.md`：canonical state 是唯一科学事实、只读请求不得触发执行、工程故障不得写成否证、AALG/PEIG/容量与公平对照优先于 Preset、不得自行授权 GPU 或发布。
+  - 不把工程故障写成科学否证
+- 共同硬边界见 `shared-contract.md`：canonical state 是唯一科学事实、只读请求不得触发执行、工程故障不得写成否证、容量与公平对照优先于 Preset；执行不需要授权，对外发布仍需用户同意。
 
 ## 5. 复用的阶段、脚本与检查器
 
 - 阶段：R9（执行）+ R9.O（结果分析，仅工程分类）
 - 脚本 / 检查器：
-  - `scripts/evidence_outcome.py`
-  - `scripts/execution_gate.py`
-  - `scripts/experiment_execute.py`
   - `scripts/state_check.py`
 - 规则号：本仓库自身产生 `PR1`—`PR10`；科学判定仍由既有规则号给出。
 
@@ -61,7 +58,7 @@ OOM、NaN、异常退出、数据解码失败、训练崩溃、作业失联或�
 2. 分类为 environment / data / numerical / resource / code / scientific-invalid；按最小可复现实例验证失败原因，避免无意义归因。
 3. 优先采用不改变科学干预定义的工程修复；若修改 batch size、精度、步数等会影响公平性或优化条件，必须重新进行可识别性与预注册核查。
 4. 生成合法重试计划，保留原失败 attempt 与 provenance，增设 attempt ID；不得把执行失败写成科学负面证据。
-5. 当修复无把握或预算不足时 HOLD，记录人工授权条件。
+5. 当修复无把握或记录实际资源与中断原因，按需换机器重跑。
 
 **在本仓库中实际执行的命令：**
 
@@ -100,5 +97,5 @@ OOM、NaN、异常退出、数据解码失败、训练崩溃、作业失联或�
 - 机器可读停止条件：
   - 同一指纹已达尝试上限（HOLD）
   - 资源或权限不足
-- 失败处理：无法继续时 `HOLD`（退出码 4）并说明 `hold_reason`；不重复检查、不放宽门禁。
-- 恢复条件：状态变化后可再次尝试；同一指纹超过上限即交人裁决。
+- 失败处理：无法继续时 `HOLD`（退出码 4）并说明 `hold_reason`；不重复检查、不放宽科学判据。
+- 恢复条件：状态变化后可再次尝试；同一失败连续多次没有新信息时，建议重新设计而不是继续重试

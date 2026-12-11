@@ -1837,56 +1837,36 @@ def approvals_dir(state_path: Path) -> Path:
     return policy_dir(state_path) / APPROVALS_DIRNAME
 
 
-def _approval_seal(key: bytes, event: Dict[str, Any]) -> str:
-    import evidence_outcome as eo
-    return hmac.new(key, eo.digest(event).encode("ascii"), hashlib.sha256).hexdigest()
-
-
 def _approval_event_digest(event: Dict[str, Any]) -> str:
-    import evidence_outcome as eo
-    return eo.digest({key: value for key, value in event.items() if key != "seal"})
+    import records as rc
+    return rc.digest({key: value for key, value in event.items() if key != "previous"})
 
 
 def _read_approvals(state_path: Path) -> Tuple[List[Dict[str, Any]], Optional[str]]:
-    """Verify the sealed approval chain without creating anything.
+    """读取追加式批准记录（JSONL）。
 
-    Uses the existing `experiment_execute.Ledger` seal construction; a broken chain, a bad
-    seal or a rewritten event is reported as tampering rather than as an empty ledger.
+    v3.0 去掉了 HMAC 封签与密钥账本：批准是**协议级人工记录**，不是密码学证明。
+    仍按 `previous` 摘要链校验，删除或改写中间记录会被发现。不创建任何文件。
     """
-    import evidence_outcome as eo
-    directory = approvals_dir(state_path)
-    key_path, events_path = directory / "key", directory / "events.jsonl"
-    if not key_path.is_file() or not events_path.is_file():
+    import records as rc
+    events_path = approvals_dir(state_path) / "events.jsonl"
+    if not events_path.is_file():
         return [], None
     try:
-        key = key_path.read_bytes()
-        head_path = directory / "head"
-        head_expected = head_path.read_text(encoding="ascii").strip() if head_path.is_file() else None
         events: List[Dict[str, Any]] = []
         for line in events_path.read_text(encoding="utf-8").splitlines():
             if not line.strip():
                 continue
             event = json.loads(line)
-            seal = event.pop("seal", "")
-            expected = _approval_seal(key, event)
-            previous = eo.digest(events[-1]) if events else None
-            if not isinstance(seal, str) or not hmac.compare_digest(seal, expected) \
-                    or event.get("previous") != previous:
-                return [], "批准账本被篡改：拒绝沿用"
-            event["seal"] = seal
+            if not isinstance(event, dict):
+                return [], "批准记录不是对象：拒绝沿用"
+            previous = _approval_event_digest(events[-1]) if events else None
+            if event.get("previous") != previous:
+                return [], "批准记录链断裂（previous 不符）：拒绝沿用"
             events.append(event)
-        # Mirror `experiment_execute.Ledger`: the head must commit to the last event, so
-        # deleting trailing events is reported as tampering instead of silently dropping them.
-        if head_expected is not None:
-            actual = eo.digest(events[-1]) if events else None
-            if actual != head_expected:
-                return [], "批准账本 head 与最后一条事件不一致：尾部事件被删除或改写，拒绝沿用"
     except (UnicodeDecodeError, OSError, json.JSONDecodeError, ValueError,
             TypeError, AttributeError, KeyError) as exc:
-        # A line that is valid JSON but not an object (e.g. a list) raised AttributeError, and
-        # `Ledger.locked()` raises TypeError for the same input: both must become a PE15
-        # "ledger unusable" rather than a traceback.
-        return [], f"批准账本不可读或结构非法（{type(exc).__name__}）：拒绝沿用"
+        return [], f"批准记录不可读或结构非法（{type(exc).__name__}）：拒绝沿用"
     return events, None
 
 
@@ -1906,7 +1886,6 @@ def approve_l3(state_path: Path, *, policy_id: str, credential: Dict[str, Any],
     the credential's content digest, the policy signature and the frozen rules digest, and it
     expires.
     """
-    import experiment_execute as ex
     import time as _time
     diagnostics: List[cg.Diagnostic] = []
     path_label = f"policy[{policy_id}]"
@@ -1950,11 +1929,22 @@ def approve_l3(state_path: Path, *, policy_id: str, credential: Dict[str, Any],
                  "verification_limit": ("Skill 无法独立验证批准者身份；此记录是协议级人工门，"
                                         "不是密码学证明，也不是自动可信晋升")}
         try:
-            with ex.Ledger(approvals_dir(state_path)).locked() as ledger:
-                stored = ledger.append(event)
+            directory = approvals_dir(state_path)
+            directory.mkdir(parents=True, exist_ok=True)
+            previous_events, _problem = _read_approvals(state_path)
+            event["previous"] = (_approval_event_digest(previous_events[-1])
+                                 if previous_events else None)
+            import fcntl
+            with (directory / "events.jsonl").open("a", encoding="utf-8") as stream:
+                fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
+                stream.write(json.dumps(event, ensure_ascii=False,
+                                        separators=(",", ":")) + "\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+            stored = event
         except (ValueError, OSError, TypeError, AttributeError, KeyError) as exc:
             return {"status": "INVALID", "written": False,
-                    "diagnostics": [f"批准账本不可用（{type(exc).__name__}）：拒绝沿用"],
+                    "diagnostics": [f"批准记录不可写（{type(exc).__name__}）：拒绝沿用"],
                     "codes": ["PE15"]}
     return {"status": "APPROVED", "written": True, "policy_id": policy_id,
             "approval_digest": _approval_event_digest(stored), "approver": stored["approver"],

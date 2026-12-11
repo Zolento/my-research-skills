@@ -3,8 +3,8 @@
 
 The profile is optional: an undeclared profile keeps plain RLP Core behaviour, and a
 declared-but-invalid config must fail closed (a domain contract that cannot be parsed
-must not silently degrade to "no domain rules"). Dual-root compatibility (legacy
-``.research-idea-pipeline/`` projects) is exercised through the real resolver.
+must not silently degrade to "no domain rules"). The rules are scientific, not process
+gates: no preregistration, receipt, EIG, budget or stage is required anywhere.
 """
 
 from __future__ import annotations
@@ -42,38 +42,28 @@ def minimal_config() -> dict:
                           "measurement_identity": {"fields": "subject/slice/volume/acquisition", "mask_sharing_allowed": True}},
                 "acs": {"usage": "frozen_protocol"}},
         "model_selection": {"protocol": "omega_val_only", "uses_gt": False},
-        "frozen": {"components": ["ct-fm backbone", "fbs 100 steps"],
-                   "forbidden_changes": ["主干权重", "推理算法"]},
         "metrics": {"primary": {"name": "nmse_global", "threshold": 0.02,
-                                "direction": "lower_is_better",
-                                "preregistration_ref": "X1",
-                                "frozen_before_results": True,
-                                "frozen_at_state_version": 3},
+                                "direction": "lower_is_better"},
                     "structural": [{"name": "vessel_mip_connectivity", "threshold": 0.05,
-                                    "direction": "higher_is_better",
-                                    "preregistration_ref": "X1",
-                                    "frozen_before_results": True,
-                                    "frozen_at_state_version": 3}]},
-        "resources": {"gpu_hours_budget": 12},
+                                    "direction": "higher_is_better"}]},
     }
+
+
+def bare_state() -> dict:
+    """A scientifically usable state with no preregistration/receipt/EIG/budget/stage."""
+    return {"state_version": 5,
+            "experiments": [{"id": "X1", "status": "running"}]}
 
 
 class Route:
     """A legacy-root route with an optional domain declaration."""
 
-    def __init__(self, root: pathlib.Path, *, legacy: bool = True):
+    def __init__(self, root: pathlib.Path):
         self.root = root
-        storage = rlp.STORAGE_ROOT if legacy else rlp.STORAGE_ROOT
-        self.route = root / storage / "routes" / "A"
+        self.route = root / rlp.STORAGE_ROOT / "routes" / "A"
         self.route.mkdir(parents=True, exist_ok=True)
         self.state_path = self.route / "research-state.json"
-        state = {"state_version": 5, "experiments": [
-            {"id": "X1", "status": "running", "parent": None, "stage": "X2",
-             "claim_targeted": [],
-             "preregistration": {"frozen_at_state_version": 3}}]}
-        # the on-disk state binds the frozen metric contract (real R8 sequence)
-        state = dp.bind_metric_contract(minimal_config(), state)
-        self.state_path.write_text(json.dumps(state, ensure_ascii=False),
+        self.state_path.write_text(json.dumps(bare_state(), ensure_ascii=False),
                                    encoding="utf-8")
 
     def declare(self, config: dict, level: str = "route") -> pathlib.Path:
@@ -102,9 +92,7 @@ class TestLoader(unittest.TestCase):
     def test_valid_declaration_loads_from_the_route(self):
         self.route.declare(minimal_config())
         report = dp.load(self.route.route, "mri-reconstruction",
-                         state=dp.bind_metric_contract(
-                             minimal_config(),
-                             json.loads(self.route.state_path.read_text(encoding="utf-8"))))
+                         state=bare_state())
         self.assertTrue(report.active)
         self.assertEqual(report.level, "route")
         self.assertTrue(report.ok, report.hard_messages())
@@ -120,13 +108,10 @@ class TestLoader(unittest.TestCase):
 
     def test_declared_but_invalid_config_fails_closed(self):
         config = minimal_config()
-        config["metrics"]["primary"]["frozen_before_results"] = False
+        config["metrics"]["primary"].pop("direction")
         config["gt"]["usage"] = "full"
         self.route.declare(config)
-        report = dp.load(self.route.route, "mri-reconstruction",
-                         state=dp.bind_metric_contract(
-                             config,
-                             json.loads(self.route.state_path.read_text(encoding="utf-8"))))
+        report = dp.load(self.route.route, "mri-reconstruction", state=bare_state())
         self.assertFalse(report.ok)
         rules = {item.rule for item in report.findings}
         self.assertIn("DP7", rules)
@@ -166,7 +151,7 @@ class TestRules(unittest.TestCase):
 
     def findings(self, config=None, state=None):
         return dp.validate(config if config is not None else self.config,
-                           state=state or {"state_version": 5})
+                           state=state or bare_state())
 
     def rule(self, rule_id: str, config=None, state=None) -> bool:
         return any(item.rule == rule_id
@@ -217,36 +202,60 @@ class TestRules(unittest.TestCase):
         config["model_selection"]["uses_loss_measurements"] = True
         self.assertTrue(self.rule("DP6", config))
 
-    def test_dp7_requires_frozen_thresholds_declared_before_results(self):
+    def test_dp7_requires_name_numeric_threshold_and_direction(self):
         config = json.loads(json.dumps(self.config))
-        config["metrics"]["primary"]["frozen_before_results"] = False
+        config["metrics"]["primary"].pop("direction")
         self.assertTrue(self.rule("DP7", config))
-        config = json.loads(json.dumps(self.config))
-        config["metrics"]["primary"]["frozen_at_state_version"] = 99
-        self.assertTrue(self.rule("DP7", config, state={"state_version": 5}))
         config = json.loads(json.dumps(self.config))
         config["metrics"]["primary"]["threshold"] = "越小越好"
         self.assertTrue(self.rule("DP7", config))
+        config = json.loads(json.dumps(self.config))
+        config["metrics"]["primary"].pop("name")
+        self.assertTrue(self.rule("DP7", config))
 
-    def test_dp8_requires_a_primary_metric(self):
+    def test_dp8_requires_a_primary_metric_and_valid_structural_entries(self):
         config = json.loads(json.dumps(self.config))
         config.pop("metrics")
         self.assertTrue(self.rule("DP8", config))
         config = json.loads(json.dumps(self.config))
         config["metrics"]["structural"] = [{"name": "vessel", "threshold": 0.05}]
-        # A structural entry without a freeze declaration is a DP7 violation (threshold
-        # freezing), reported alongside the DP8 contract checks.
+        # A structural entry without a direction is still a metric-declaration error.
         self.assertTrue(self.rule("DP7", config))
-
-    def test_dp9_requires_a_resource_budget(self):
-        config = json.loads(json.dumps(self.config))
-        config["resources"] = {}
-        self.assertTrue(self.rule("DP9", config))
 
     def test_dp10_rejects_unknown_top_level_sections(self):
         config = json.loads(json.dumps(self.config))
         config["experiment_params"] = {"everything": "here"}
         self.assertTrue(self.rule("DP10", config))
+
+    def test_dp11_rejects_a_non_list_measurement_domain(self):
+        config = json.loads(json.dumps(self.config))
+        config["metrics"]["measurement_domain"] = "ssdu_loss"
+        self.assertTrue(self.rule("DP11", config))
+
+
+class TestScientificContract(unittest.TestCase):
+    """The v3 contract: scientific validity never depends on process artefacts."""
+
+    def test_valid_state_without_prereg_receipt_eig_budget_or_stage_passes(self):
+        config = minimal_config()
+        state = bare_state()
+        self.assertEqual(dp.validate(config, state=state), [])
+        problems = dp.domain_outcome_errors(
+            state,
+            {"nmse_global": {"value": 0.01, "baseline": 0.02}},
+            {"claim_updates": [{"new_status": "SUPPORTED"}]},
+            dp.ProfileReport(profile="mri-reconstruction", active=True, config=config))
+        self.assertEqual(problems, [])
+
+    def test_outcome_claim_errors_is_an_analysis_helper(self):
+        # Pure analysis helper (no state/receipt): the classic SSL-loss -> image claim.
+        config = minimal_config()
+        config["metrics"]["measurement_domain"] = ["ssdu_loss"]
+        claim = {"metric": "ssdu_loss", "asserts_image_improvement": True}
+        observation = {"metrics": {"ssdu_loss": -0.3, "nmse_global": 0.004}}
+        self.assertTrue(any(item.startswith("DP12")
+                            for item in dp.outcome_claim_errors(claim, observation,
+                                                                config)))
 
 
 class TestSelftest(unittest.TestCase):

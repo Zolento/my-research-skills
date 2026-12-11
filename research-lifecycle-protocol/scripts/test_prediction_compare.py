@@ -19,7 +19,7 @@ import tempfile
 import unittest
 
 import cognition as cg
-import evidence_outcome as eo
+import records as rc
 import prediction_compare as pc
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -33,7 +33,7 @@ def clone(value):
 
 def bound_source(content: str, kind: str = "result") -> dict:
     return {"kind": kind, "location": "results/A/X1/summary.json",
-            "content": content, "digest": eo.digest(content)}
+            "content": content, "digest": rc.digest(content)}
 
 
 def quiet(callable_, *args, **kwargs):
@@ -1197,7 +1197,7 @@ class TestInsightCards(unittest.TestCase):
                 "result_summary": content,
                 "sources": [{"id": "S1", "kind": "result",
                              "location": "results/A/X1/summary.json",
-                             "content": content, "digest": eo.digest(content)}],
+                             "content": content, "digest": rc.digest(content)}],
                 "observations": [{"id": "OBS1", "statement": content, "scope": "数据集 A",
                                   "source_ids": ["S1"]}],
             },

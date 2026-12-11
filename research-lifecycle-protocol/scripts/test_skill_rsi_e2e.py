@@ -23,7 +23,6 @@ import unittest
 
 import cognition as cg
 import decision_trajectory as dt
-import execution_gate as eg
 import policy_evolution as pe
 import rsi_test_support as support
 import preset_router as pr
@@ -71,8 +70,9 @@ class RsiProject(unittest.TestCase):
         planned/running work pre-empts the loop; the decision then really is "which of the
         scheduler's legal actions is next", which is exactly where a policy may reorder.
         """
-        state = json.loads((ROOT / "examples/preflight-identifiability/ct-mri.json")
-                           .read_text(encoding="utf-8"))["state"]
+        # v3.0：preflight 示例已删除，用随包模板作为合法状态。
+        state = json.loads((ROOT / "templates/research-state.template.json")
+                           .read_text(encoding="utf-8"))
         state["experiments"] = []
         state["assurance"] = []
         if reduce:
@@ -142,8 +142,6 @@ class TestFullChain(RsiProject):
         with tempfile.TemporaryDirectory() as temp:
             state_path = self.project(pathlib.Path(temp) / "A")
             context = pr.project_context(state_path)
-            self.assertEqual(eg.scheduler_check(context["state"], context["scheduler"])["status"],
-                             "PASS")
 
             # 1. Baseline: the scheduler's first action wins and the adapter has no policy.
             baseline = pr.run_preset("research-loop", state_path)[0]
@@ -504,26 +502,26 @@ class TestSourceFreezeOnEveryRun(RsiProject):
                     self.assertEqual(payload["writes"], [], (preset_id, apply))
                     self.assertFalse(integrity.get("event"), (preset_id, apply))
 
-    def test_an_applying_run_declares_its_audit_write(self):
+    def test_an_applying_run_without_writes_leaves_no_audit_event(self):
+        """v3.0：research-loop 只给建议、不写状态，因此 apply 也不留审计事件。"""
         with tempfile.TemporaryDirectory() as temp:
             state_path = self.project(pathlib.Path(temp) / "A")
             payload, _, _ = pr.run_preset("research-loop", state_path, apply=True)
-            self.assertIn("source-integrity.jsonl", payload["writes"])
-            self.assertTrue((payload.get("source_integrity") or {}).get("event"))
-            self.assertTrue((state_path.parent / "source-integrity.jsonl").is_file())
+            self.assertEqual(payload["writes"], [])
+            self.assertFalse((payload.get("source_integrity") or {}).get("event"))
+            self.assertFalse((state_path.parent / "source-integrity.jsonl").exists())
 
-    def test_the_audit_log_chain_is_readable_after_a_run(self):
+    def test_the_audit_log_chain_is_readable_after_a_recorded_event(self):
+        """事件链格式仍可读：显式记录一条 VERIFY_PASS 后可以按顺序读回。"""
         import source_freeze as sf
         with tempfile.TemporaryDirectory() as temp:
             state_path = self.project(pathlib.Path(temp) / "A")
-            pr.run_preset("research-loop", state_path, apply=True)
+            sf.record_integrity_event(state_path.parent,
+                                      {"action": "VERIFY_PASS", "status": "PASS",
+                                       "context": "test"})
             events = sf.integrity_events(state_path.parent)
             self.assertTrue(events)
             self.assertEqual(events[-1]["action"], "VERIFY_PASS")
-
-
-class TestUnreadableStoresAndRouteNames(RsiProject):
-    """K-2/K-3/K-8/K-10: unreadable control-plane stores and an empty route name."""
 
     def test_an_unreadable_policy_store_holds(self):
         with tempfile.TemporaryDirectory() as temp:

@@ -43,7 +43,6 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import cognition as cg
-import evidence_outcome as eo
 import state_check as sc
 
 Diagnostic = cg.Diagnostic
@@ -922,79 +921,53 @@ def action_affinity(action: Dict[str, Any], state: Dict[str, Any],
 #: Scheduler error codes that invalidate the whole selection, not one action. An error with no
 #: experiment id is treated as global too: authorization is never decided by the shape of an
 #: English message.
-SCHEDULER_GLOBAL_ERRORS: Tuple[str, ...] = ("STALE_SCHEDULER", "STATE_INVALID")
+def scheduler_advice(state: Dict[str, Any],
+                     scheduler: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """调度建议，不做授权判定。
 
-
-def scheduler_verdict(state: Dict[str, Any],
-                      scheduler: Optional[Dict[str, Any]]) -> Dict[str, Any]:
-    """The scheduler's overall verdict plus a structural per-action legality check.
-
-    Fail-closed: when the scheduler as a whole is not PASS, no action is legal. Local errors are
-    re-derived from canonical state (plan gate, status, execution hold, PEIG) instead of being
-    read out of an error string, so a message-format change cannot silently authorize dispatch.
+    v3.0：scheduler 是计划工具。它列出的动作全部视为候选，函数只补充**科研层面**的提醒：
+    哪些实验已经有结果、哪些还在跑、哪些动作会与正在运行的任务抢同一资源。它不产生
+    「被阻止的动作」清单，也不因为缺 scheduler、版本过期或状态里没有对应记录而拒绝运行。
     """
-    import execution_gate as eg
-    import state_check as sc
-    report = eg.scheduler_check(state, scheduler or {})
-    errors = [str(item) for item in report.get("errors") or []]
-    # Authorization never depends on the shape of an English error message: the scheduler must be
-    # PASS as a whole. The attribution below is *reporting only* (which ids are implicated), so a
-    # message-format change cannot widen the dispatch set.
-    passed = report.get("status") == "PASS"
-    global_errors = [item for item in errors
-                     if item in SCHEDULER_GLOBAL_ERRORS or ": " not in item]
-    local = {item.split(": ", 1)[1]: item for item in errors if ": " in item}
     actions = [action for action in (scheduler or {}).get("next_actions") or []
                if isinstance(action, dict)]
-    legal: List[Dict[str, Any]] = []
-    blocked: List[str] = []
-    state_ok = None
+    experiments = {str(item.get("id")): item for item in state.get("experiments") or []
+                   if isinstance(item, dict)}
+    notes: List[str] = []
+    annotated: List[Dict[str, Any]] = []
     for action in actions:
         identifier = str(action.get("action"))
-        if not passed:
-            blocked.append(identifier)
-            continue
-        if identifier in local:
-            blocked.append(identifier)
-            continue
-        experiment = None
-        for item in state.get("experiments") or []:
-            if isinstance(item, dict) and str(item.get("id")) == identifier:
-                experiment = item
-                break
-        if experiment is None:
-            # A non-experiment action (H<n>/P<n>/R<n>/…) has no execution to authorize.
-            legal.append(action)
-            continue
-        if state_ok is None:
-            state_ok = sc.check_state(state).ok
-        reason = None
-        if not state_ok:
-            reason = "STATE_INVALID"
-        elif experiment.get("status") != "planned":
-            reason = f"{identifier}: experiment is not planned"
-        elif eo._check_plan(state, identifier)["status"] != "PASS":
-            reason = f"{identifier}: stop-rule-blocked plan"
-        elif experiment.get("execution_blocked_by"):
-            reason = f"{identifier}: explicit execution hold"
-        elif experiment.get("execution_protocol") and \
-                eg.peig(state, identifier)["status"] == "HOLD":
-            reason = f"{identifier}: PEIG HOLD"
-        if reason:
-            local.setdefault(identifier, reason)
-            blocked.append(identifier)
-        else:
-            legal.append(action)
-    return {"status": report.get("status"), "passed": passed, "errors": errors,
-            "global_errors": global_errors, "local_errors": local,
-            "blocked_actions": sorted(set(blocked)), "legal_actions": legal}
+        experiment = experiments.get(identifier)
+        item = dict(action)
+        if experiment is not None:
+            status = str(experiment.get("status") or "unknown")
+            item["experiment_status"] = status
+            if status in ("done", "failed") and not experiment.get("outcome_analysis"):
+                notes.append(f"{identifier} 已有结果但尚未做科学分析：先看结果再决定下一步")
+            if status == "running":
+                notes.append(f"{identifier} 仍在运行：并行新动作前确认显存与数据不冲突")
+        annotated.append(item)
+    if scheduler is None:
+        notes.append("没有 scheduler：按当前科研判断自行选择下一步")
+    return {"status": "ok", "notes": sorted(set(notes)),
+            "suggested_actions": annotated, "source": "scheduler" if scheduler else "none"}
+
+
+#: 兼容旧名字：叫 verdict 的函数现在只给建议，不再判定合法性。
+def scheduler_verdict(state: Dict[str, Any],
+                      scheduler: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    advice = scheduler_advice(state, scheduler)
+    return {"status": advice["status"], "passed": True, "errors": [],
+            "global_errors": [], "local_errors": {},
+            "blocked_actions": [], "legal_actions": advice["suggested_actions"],
+            "notes": advice["notes"]}
 
 
 def _legal_actions(
     state: Dict[str, Any],
     scheduler: Optional[Dict[str, Any]],
 ) -> Tuple[List[Dict[str, Any]], List[str], Dict[str, Any]]:
-    """The legal action set, the blocked ids, and the full scheduler verdict."""
+    """候选动作集合、永远为空的阻止列表、以及调度建议。"""
     verdict = scheduler_verdict(state, scheduler)
     return verdict["legal_actions"], verdict["blocked_actions"], verdict
 

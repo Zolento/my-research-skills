@@ -277,7 +277,12 @@ class TestStoreAndLedgerIntegrity(Round9Case):
             self.assertEqual(result["status"], "INVALID", (policy_id, result))
             self.assertIn("PE1", result["codes"])
 
-    def test_a_deleted_ledger_tail_is_reported_as_tampering(self):
+    def test_a_deleted_ledger_tail_does_not_authorize(self):
+        """v3.0 删除了 HMAC `head`，尾部删除不再被识别为「篡改」；但它仍不得授权。
+
+        记录被删到一条不剩后，晋升必须回到「没有人工批准记录」的拒绝，
+        而不是沿用已删除的批准。
+        """
         self.ready()
         credential = self.credential()
         support.approve(self.state_path, "P-1", credential)
@@ -287,7 +292,21 @@ class TestStoreAndLedgerIntegrity(Round9Case):
         diagnostics = pe.approval_errors(self.state_path, policy_id="P-1",
                                          credential_digest=cg.digest_of(credential))
         self.assertTrue(diagnostics, "a truncated approval ledger was accepted")
-        self.assertIn("head", " ".join(item.render() for item in diagnostics))
+        self.assertIn("没有人工批准记录", " ".join(item.render() for item in diagnostics))
+
+    def test_a_broken_approval_chain_is_still_reported(self):
+        """v3.0 保留的低成本完整性检查：`previous` 摘要链断裂必须被拒。"""
+        self.ready()
+        credential = self.credential()
+        support.approve(self.state_path, "P-1", credential)
+        ledger = pe.approvals_dir(self.state_path) / "events.jsonl"
+        event = json.loads(ledger.read_text(encoding="utf-8").splitlines()[-1])
+        event["previous"] = "bogus"
+        ledger.write_text(json.dumps(event, ensure_ascii=False) + "\n", encoding="utf-8")
+        diagnostics = pe.approval_errors(self.state_path, policy_id="P-1",
+                                         credential_digest=cg.digest_of(credential))
+        self.assertTrue(diagnostics)
+        self.assertIn("链断裂", " ".join(item.render() for item in diagnostics))
 
     def test_an_absurd_approval_lifetime_is_refused(self):
         self.ready()

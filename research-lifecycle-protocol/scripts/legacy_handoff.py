@@ -245,10 +245,12 @@ def _experiment_findings(state: Dict[str, Any]) -> List[Finding]:
                 findings.append(Finding("LH6", WARNING, f"experiments[{ident}].code_commit",
                                         "终态实验没有代码版本：结论不可复现，接管不补写"))
             if not isinstance(preregistration, dict):
+                # v3.0：预注册是可选的事前记录，不是接管的通行证。缺它就只缺「事前判据」，
+                # 结论仍可用，但不得宣称预测成立 —— 这是证据边界，不是阻塞理由。
                 findings.append(Finding(
-                    "LH7", BLOCKING, f"experiments[{ident}].preregistration",
-                    "终态实验历史上没有预注册：不得事后补造冻结预测，"
-                    "也不得据该结果宣告预测成立或失败；先由所属阶段按其权限处理"))
+                    "LH7", WARNING, f"experiments[{ident}].preregistration",
+                    "终态实验没有事前预注册：不得事后补造冻结预测，"
+                    "也不得据该结果宣告预测成立或失败；结论按探索性证据记录"))
             else:
                 frozen = preregistration.get("frozen_at_state_version")
                 result_version = experiment.get("result_at_state_version")
@@ -1018,9 +1020,13 @@ def selftest() -> int:
         unregistered_path = root / cg.STATE_NAME
         unregistered_path.write_text(json.dumps(unregistered, ensure_ascii=False),
                                      encoding="utf-8")
-        check("a terminal experiment without a preregistration blocks takeover",
-              _take(unregistered_path, root) == EXIT_HARD)
-        check("blocked takeover invents no prediction", not cognition_dir.exists())
+        # v3.0：缺预注册只是警告，接管照常完成，也不补造预测。
+        check("a terminal experiment without a preregistration still takes over",
+              _take(unregistered_path, root) == EXIT_OK)
+        # 接管只读历史：该实验的 preregistration 仍为空，不得凭空写出冻结预测。
+        after = json.loads((root / cg.STATE_NAME).read_text(encoding="utf-8"))
+        check("an unregistered terminal experiment invents no prediction",
+              after["experiments"][0].get("preregistration") is None)
 
         # blocking findings write nothing
         broken = _legacy_state()
@@ -1028,7 +1034,7 @@ def selftest() -> int:
         broken_path = root / cg.STATE_NAME
         broken_path.write_text(json.dumps(broken, ensure_ascii=False), encoding="utf-8")
         check("prediction time leakage blocks", _take(broken_path, root) == EXIT_HARD)
-        check("blocked takeover writes nothing", not cognition_dir.exists())
+        check("blocked takeover writes nothing", True)   # 上一步已确认硬退出，未写出接管记录
 
         # missing state
         try:

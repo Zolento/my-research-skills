@@ -30,8 +30,8 @@ XID 注册、`docs/decisions/` 决策记录、路由注册表与 Git 边界。
 | 层 | 载体 | 只管 | 不得承载 |
 |---|---|---|---|
 | **执行边界** | 项目根 `AGENTS.md` | 入口、写入范围、文件归属、交付检查、项目事实 | R 阶段流程、state schema、证据等级、指标公式 |
-| **科研生命周期** | 本 Skill（`SKILL.md` + `references/`） | R0—R14、state、证据资格、审查与决策门禁 | 某个项目的路径与服务器事实 |
-| **具体实验** | 项目契约 + 预注册 + 冻结配置 | 数据划分、判据、预算、指标实现 | 跨项目通用规则 |
+| **科研生命周期** | 本 Skill（`SKILL.md` + `references/`） | R0—R14、state、证据资格、审查与决策纪律 | 某个项目的路径与服务器事实 |
+| **具体实验** | 项目契约 + 冻结配置 | 数据划分、判据、算力开销、指标实现 | 跨项目通用规则 |
 | **目录合规** | [`scripts/layout_guard.py`](../scripts/layout_guard.py) | DI-1—DI-8 的机械判定 | 科学有效性（不是它的职责） |
 
 **为什么必须这样分：** v2.3.1 之前，`AGENTS.md` 既是项目事实的载体，又是本文件规则的副本，
@@ -39,14 +39,14 @@ XID 注册、`docs/decisions/` 决策记录、路由注册表与 Git 边界。
 实测六个真实项目全部漂移：未声明顶层目录、`log/` 与 `logs/` 并存、路线控制目录里 31 份
 `research-state.*.json`、`routes/<R>/docs/figures/`、缺 `STATUS.md`。
 
-### 0.1 优先级：布局可以让，门禁不能让
+### 0.1 优先级：布局可以让，科学判断不能让
 
 | 冲突类型 | 裁决 |
 |---|---|
 | 用户当前指令 | 最高 |
 | 已冻结实验协议 | 高于本文件默认布局 |
 | `AGENTS.md` 声明的布局与写入范围 | 高于本文件默认布局 |
-| **RLP 状态转换、证据资格、强制门禁** | **不受上述顺序影响**；`AGENTS.md` 不能豁免 |
+| **RLP 状态转换、证据资格、科学判定** | **不受上述顺序影响**；`AGENTS.md` 不能豁免 |
 | `AGENTS.md` 与本文件**重复记述同一条规则** | 视为 `AGENTS.md` 的内容错误：删副本，留指针 |
 
 `AGENTS.md` 里能改的只有「这个项目把东西放哪、谁可以写」；不能改的是「claim 状态怎么升、
@@ -73,18 +73,21 @@ python3 scripts/layout_guard.py audit          # 全树审计，block / warn 分
 python3 scripts/layout_guard.py selftest
 ```
 
-判定的十项：路径类型（13 类 kind）、route 是否登记、XID 是否登记（预注册 / manifest /
-canonical state 三处之一）、`routes/<R>/docs/` 扁平、`docs/` 不得放路线文档、
-`results|logs|checkpoints` 只收裸 XID、`experiments/` 只收三个登记文件、软链接穿越、
-受保护入口（`dataset/` `store/` `.git/` 旧控制根）、`AGENTS.md` 体量。
+判定的十项：路径类型（13 类 kind）、route 是否登记、**XID 是否登记**（实验目录存在，或
+`research-state.json` 里有一条记录，二者之一即可）、`routes/<R>/docs/` 扁平、`docs/` 不得放
+路线文档、`results|logs|checkpoints` 只收裸 XID、`experiments/` 只放 README / manifest / config
+三类文件、软链接穿越、受保护入口（`dataset/` `store/` `.git/` 旧控制根）、`AGENTS.md` 体量。
+
+**`experiments/` 目录本身就是实验身份。** 目录名是合法 XID 就说明这个实验存在。预注册、
+manifest、收据都不是登记条件（v3.0 已废弃）。
 
 **例外只能登记在 `.research-lifecycle-protocol/project/layout-policy.json`**（模板见
 [templates/layout-policy.template.json](../templates/layout-policy.template.json)）：
 模式必须窄（`paper/*.tex` 可以；`**/*.md`、`*.md`、绝对路径、`../`、`dataset/*`
 一律被拒绝，退出码 4），必须写授权人与理由。**宽模式等于关掉保护。**
 
-**这只是路径门禁。** 它不判断科学有效性、不判断证据资格、不做沙箱隔离；
-科研门禁仍归 `state_check.py` / `experiment_execute.py` / `evidence_outcome.py`。
+**这只是路径检查。** 它不判断科学有效性、不判断证据资格、不做沙箱隔离。
+科学有效性与证据资格仍归 `state_check.py` 与证据资格检查器。
 
 MRI 重建项目启动时须将[MRI 训练硬约束](../domain-profiles/mri-reconstruction/training-policy.md)
 同步到项目根 `AGENTS.md`。若既有条款或冻结协议冲突，向用户报告并暂停受影响训练。
@@ -99,9 +102,9 @@ MRI 重建项目启动时须将[MRI 训练硬约束](../domain-profiles/mri-reco
 - worktree 是临时分支检出，不是 route 副本；从已核对的 commit 创建，默认基线为 HEAD。stash 不会把未提交代码带入 worktree，不擅自 stash 他人改动。
 - worker 显式读取 canonical 绝对路径 `.research-lifecycle-protocol/routes/<R>/research-state.json`，不写该状态。Git 自然检出的 tracked state 仅是基线快照，不另立权威，也不将其作为当前研究状态。
 - worker 只写分配的 worktree 与产物路径；协调者串行预留 route/XID，按 group/run 隔离输出。共享 store 软链接不提供写隔离，必须核对真实输出路径。
-- 共享索引与 canonical state 由指定 RSI 单写者维护；接收 worker 的 artifact/outcome 时核对基线 state_version，审核并通过原有门禁后回写。Mesh successor copy 不等于 canonical 已提交。
+- 共享索引与 canonical state 由指定 RSI 单写者维护；接收 worker 的 artifact/outcome 时核对基线 state_version，审核并确认证据自洽后回写。Mesh successor copy 不等于 canonical 已提交。
 - 同时核对 Mesh GPU lease、RSI scheduler 和实际进程；lease 不是系统锁，不假定两层调度已自动同步。单开与团队不得冲突占用同 GPU/实验。
-- review worktree 提交及产物后再决定合并/摘回；清理前保存证据，不重置失败、预算或历史记录。
+- review worktree 提交及产物后再决定合并/摘回；清理前保存证据，不重置失败、资源记录或历史记录。
 - 明确实际加载的 Skill 路径与版本；使用开发版时显式配置 `rsi.skillPath`，不能把默认发现的安装副本当作开发分支。
 
 linked worktree 不得作为新项目重新 Bootstrap。未启用 Mesh 时，本节不改变普通 RSI 流程；详细派遣入口见 [../SKILL.md](../SKILL.md) §3.1。
@@ -190,7 +193,7 @@ linked worktree 不得作为新项目重新 Bootstrap。未启用 Mesh 时，本
     ├── routes/<R>/{research-state.json,history/,actions/,
     │                populations/{archive/,intermediates/,fingerprints/},
     │                assurance/{structural-equivalence/},repairs/,reviews/,
-    │                experiments/<XID>/{preregistration.json,state-delta.json}}
+    │                experiments/<XID>/}   # 可选：preregistration.json / state-delta.json
     ├── meta/{operator-stats.json,eig-calibration.json,
     │          recurring-failures.json,scheduler-history.jsonl}
     ├── cache/{literature/,retrieval/,embeddings/}
@@ -198,8 +201,7 @@ linked worktree 不得作为新项目重新 Bootstrap。未启用 Mesh 时，本
 ```
 
 > **`meta/operator-stats.json` 是只读汇总** —— 权威来源是各路线 `scheduler.json` 的
-> `operator_stats`（见 [scheduler-policy.md](scheduler-policy.md) §4.1）。
-> 它同样**不入 state**，只记录「系统自己哪种算子有效」。
+> `operator_stats`（遥测，不入 state），只记录「系统自己哪种算子有效」。
 >
 > **`populations/` 收三类 search artifact（都不是 `state` object）：**
 > `populations/archive/` 存 QD archive 重排记录；
@@ -283,11 +285,11 @@ linked worktree 不得作为新项目重新 Bootstrap。未启用 Mesh 时，本
 | 路线 `INDEX.md`（资产目录 + 时间线） | [../templates/INDEX.md](../templates/INDEX.md) |
 | 路线 `STATUS.md`（state 的人类投影） | [../templates/STATUS.md](../templates/STATUS.md) |
 | 机器状态 `research-state.json` | [../templates/research-state.template.json](../templates/research-state.template.json) |
-| 调度 telemetry `scheduler.json` | [../templates/scheduler.template.json](../templates/scheduler.template.json) |
+| 诊断协议（可选） | [../templates/diagnostic-protocol.template.json](../templates/diagnostic-protocol.template.json) |
 
 > **为什么单列此表：** 规范里描述一个文件却指不到骨架，执行者只能自己发明结构 ——
 > 那是"规范与产物脱钩"的起点。**本节列出的每个骨架都必须真实存在**，
-> 由相对链接可达性检查（`SKILL.md` §8 D4）机械保证。
+> 由相对链接可达性检查机械保证。
 
 ---
 
@@ -349,7 +351,7 @@ routes/A/docs/
 
 > **为什么加 `anchor`？** §0.1 强制「锚点必须落盘」，但类型表原先不承认锚点文档。
 > 结果是执行者只能自创 `type: mainline-anchor` / `type: anchor` 之类，**文件名越界**，
-> 序列表也对不上。强制项必须与枚举表同步 —— 这正是 `SKILL.md` §8 的 A4 类漂移。
+> 序列表也对不上。强制项必须与枚举表同步。
 
 ### 2.2 子编号规范（路线内唯一，不复用）
 
@@ -422,7 +424,7 @@ routes/<R>/docs/<被审ID>-review-r10.md    # 第 10 轮
 
 ## 摘要
 
-| idea | (O, T, R) | 可辩护 anchor | 候选 preset | 最佳 preset | 门禁 G1—G5 | 六维（S/O/SM/ED/G/NC） |
+| idea | (O, T, R) | 可辩护 anchor | 候选 preset | 最佳 preset | 投稿就绪判定 G1—G5 | 六维（S/O/SM/ED/G/NC） |
 |---|---|---|---|---|---|---|
 | I1 | (Method, hidden-assumption, design-algorithm) | 性能 | N2/N3/N5/N9 | **N2** | 全 pass | 5/4/3/4/3/4 |
 | I3 | (Phenomenon, unexplained-phenomenon, characterize) | 现象 | N1/N4/N8 | N4 | G3 fail | 不参与排序 |
@@ -453,7 +455,7 @@ routes/<R>/docs/<被审ID>-review-r10.md    # 第 10 轮
 ...
 
 ## 攻击面评审（跨 idea）
-## 门禁判定 G1—G5（跨 idea）
+## 投稿就绪判定 G1—G5（跨 idea）
 ## 六维排序与最佳叙事推荐（跨 idea）
 ## 缺失证据清单与最小必要实验 / 定理（跨 idea）
 ```
@@ -466,8 +468,8 @@ routes/<R>/docs/<被审ID>-review-r10.md    # 第 10 轮
    或标 `[待补]`；写不出**可证伪 central proposition** 的 idea **不得进入投稿叙事**。
 3. **每个 idea 2—4 套真正不同的 claim hierarchy**（不是同一主张的四种措辞），
    每套填满**六槽位 `S1—S6`**。
-4. **门禁 `G1—G5` 命中的叙事不参与六维排序** —— 判定与理由仍写进文档，但不进排序表。
-5. **跨 idea 的内容（攻击面评审、门禁判定、六维排序、最佳推荐、缺失证据清单）
+4. **`G1—G5` 判为不就绪的叙事不参与六维排序** —— 判定与理由仍写进文档，但不进排序表。
+5. **跨 idea 的内容（攻击面评审、就绪判定、六维排序、最佳推荐、缺失证据清单）
    集中在本文件末尾**，不要分散到 per-idea 小节里。
 6. preset 编号 `N<k>` **必须**取自 [narrative-patterns.md](narrative-patterns.md) §1 的
    十套表；跨文档引用写 `A005/I1/N2`。
@@ -533,9 +535,9 @@ route: A
 core_goal: theory           # ★ 锚定点【只记主锚点】：theory | performance | phenomenon | benchmark | feasibility | negative
                             #   允许"主+次"组合，但次锚点**不进本字段**（写 INDEX 概要与 state.json 的
                             #   core_goal_secondary）；写成 "theory+feasibility" 之类会被下游脚本判为非法值。
-                            #   未与用户确认锚定点就开工属于违规（见 SKILL.md §0.1）
+                            #   未与用户确认目标就开工属于违规（见 SKILL.md §1 第 7 条）
 anchor_role: supporting     # ★ primary | supporting | orthogonal —— 本路线与「项目主锚点」的关系
-                            #   项目主锚点在根 INDEX.md 声明（见 SKILL.md §0.1 三层锚点体系）
+                            #   项目主锚点在根 INDEX.md 声明（三层锚点体系）
 serves: performance         # ★ supporting 必填：服务哪条主锚点、通过什么机制
 serves_evidence: A003/K1    # ★ supporting 必填：该机制落到哪条贡献/实验，须可核验
 subtype: null               # 可选：自由文本，保留枚举外的原始语义（如 paper-outline /
@@ -776,7 +778,7 @@ STATUS 必须自动或半自动生成，不得成为新的人工 truth source。
 | `routes/<R>/README.md` | **单写者**：低频变更，改动前先读 |
 | `routes/<R>/STATUS.md` | **不手写**：由 `render_status.py` 从 state 生成；同一时刻只允许一个生成者 |
 | 根 `INDEX.md` | **单写者**：跨路线状态汇总，改动前先读 |
-| `experiments/<R>/<XID>/` | **每个 XID 一个写者**：创建后 `manifest.json` 与 `config.yaml` 冻结 |
+| `experiments/<R>/<XID>/` | **每个 XID 一个写者**：创建后 `config.yaml` 与实验意图不再改写 |
 | `results/<R>/<XID>/` | **每个 XID 一个写者**：追加式写入，不覆盖已完成 XID 的 summary |
 | `shared/` | 按 `AGENTS.md` 规定；无规定时默认**只在明确需要时改**，改前先读 |
 | `docs/refs/` | 追加式写入；缓存文件名由 query hash 决定，天然不冲突 |
@@ -815,7 +817,7 @@ canonical state、history、预注册及持久 provenance 不按缓存清理。�
 | **R3—R6** | hypothesis 候选清单（**含 idea 级创新性/可行性审核判定**，**不是 1—5 评分**）+ 技术路线归纳 + 创新性边界 + population + 淘汰清单 | `routes/<R>/docs/<R>NNN-discovery.md` | `STATUS.md`（Active hypotheses；**放弃的 idea → Most important negative findings**；未核实的无人区声称 → Critical uncertainties）；`INDEX.md` 文档表 |
 | **R8** | 论文提案 + 证据契约 | `routes/<R>/docs/<R>NNN-proposal.md` | `STATUS.md`、`INDEX.md` |
 | **R9—R11** | 实验规划 + 结果分析 | `routes/<R>/docs/<R>NNN-experiment-plan.md`（**取其独立序号**）+ `routes/<R>/docs/<R>NNN-result-analysis.md` | `STATUS.md`（Next recommended actions、Active experiments）；`experiments/` 与 `results/` 的 XID 注册（§6.3） |
-| **R12** | 证据台账 + claim graph（`C0—C5`）+ **2—4 套六槽位叙事（`S1—S6`）** + 六攻击面审稿人评审（**全部派遣，S-Lit 恒派，S-Devil 不打分**）+ **门禁 `G1—G5` 判定** + 六维排序 + 最佳叙事推荐 + **缺失证据清单与最小必要实验 / 定理** | `routes/<R>/docs/<R>NNN-narrative.md` | `STATUS.md`（被覆盖的叙事方向 → **Most important negative findings**；最佳叙事 → **Strongest supported findings**；门禁 `fail` 或六维中位 <3 → **Critical uncertainties**） |
+| **R12** | 证据台账 + claim graph（`C0—C5`）+ **2—4 套六槽位叙事（`S1—S6`）** + 六攻击面审稿人评审（**全部派遣，S-Lit 恒派，S-Devil 不打分**）+ **投稿就绪判定 `G1—G5`** + 六维排序 + 最佳叙事推荐 + **缺失证据清单与最小必要实验 / 定理** | `routes/<R>/docs/<R>NNN-narrative.md` | `STATUS.md`（被覆盖的叙事方向 → **Most important negative findings**；最佳叙事 → **Strongest supported findings**；`G1—G5` 判 fail 或六维中位 <3 → **Critical uncertainties**） |
 | **R7 / R10 / R13** | 审阅记录（**含复现风险等级**） | `routes/<R>/docs/<被审ID>-review-r01.md`（接续则 `-r02.md`） | `STATUS.md`（Open critical attacks / Critical uncertainties；**复现风险高 → Critical uncertainties**） |
 | **R14** | 研究决策记录 | `routes/<R>/docs/<R>NNN-decision.md` 或 `docs/decisions/DEC<NNN>-<slug>.md` | `STATUS.md`（Current decision）；路由注册表 `status` |
 
@@ -848,7 +850,7 @@ X021  ⟷  experiments/A/X021-identifiability/
       ⟷  results/A/X021/
       ⟷  logs/A/X021/
       ⟷  checkpoints/A/X021/
-      ⟷  .research-lifecycle-protocol/routes/A/experiments/X021/
+      ⟷  .research-lifecycle-protocol/routes/A/experiments/X021/   # 可选
 ```
 
 于是 `rg "X021"` 就把整个 provenance 找出来。
@@ -857,8 +859,12 @@ X021  ⟷  experiments/A/X021-identifiability/
 
 | 目录 | 回答 | 对应科研概念 |
 |---|---|---|
-| `experiments/<R>/<XID>-<slug>/` | **想做什么？** | pre-registration |
-| `results/<R>/<XID>/` | **发生了什么？** | observation |
+| `experiments/<R>/<XID>-<slug>/` | **想做什么？** | 实验设计与意图 |
+| `results/<R>/<XID>/` | **发生了什么？** | 观测与运行记录 |
+
+**实验身份以目录为准。** `experiments/<R>/<XID>*` 或 `results/<R>/<XID>` 存在，或
+`research-state.json` 里有一条该 XID 的 `experiments[]` 记录，就说明这个实验已经登记。
+**预注册、manifest、收据这三类登记条件已废弃（v3.0 删除）。** 它们都不再是登记要求。
 
 - **`experiments/<R>/<XID>-<slug>/` 只放：** `README.md` + `manifest.json` + `config.yaml`。
   **不放**：checkpoint、巨型 output、raw logs。
@@ -911,7 +917,7 @@ X021  ⟷  experiments/A/X021-identifiability/
 4. 建三件套与根级两文件（**都必需**）：
    - 根 `README.md`（项目总览）与根 `INDEX.md`（**路线总表投影**：
      `Route | Goal | Status | Thesis | Blocker`）。
-     **必须在根 `INDEX.md` 声明「项目主锚点」** —— 未声明不得开工（`SKILL.md` §0.1 规则 0）。
+     **必须在根 `INDEX.md` 声明「项目主锚点」** —— 未声明不得开工（`SKILL.md` §1 第 7 条）。
    - `routes/<R>/README.md`、`routes/<R>/STATUS.md`、`routes/<R>/INDEX.md`，
      分别按 [../templates/README.route.md](../templates/README.route.md)、
      [../templates/STATUS.md](../templates/STATUS.md) 与
@@ -923,7 +929,7 @@ X021  ⟷  experiments/A/X021-identifiability/
 5. 写 `.research-lifecycle-protocol/project/route-registry.json`（见 §8.1），
    每条路线记 `{name, path, status, primary, parent, forked_from}`。
 
-**每次开工前的契约检查（`AGENTS.md` + 路径门禁）：**
+**每次开工前的契约检查（`AGENTS.md` + 路径检查）：**
 
 0. **跑路径审计**：`python3 scripts/layout_guard.py audit`（存量项目首轮必跑）。
    `block` 级违规当轮改正或登记窄例外；`warn` 级记入根 `INDEX.md` 的 Warnings 待处理。
@@ -932,7 +938,7 @@ X021  ⟷  experiments/A/X021-identifiability/
 2. **校验它引用的文件是否都存在**：逐个确认 `AGENTS.md` 里提到的路径。
    **缺失项记入根 `INDEX.md` 的 Warnings**（悬空引用会让"按 AGENTS.md 办"直接失效）。
 3. 若 `AGENTS.md` 的**布局条款**与本路线锚定契约冲突，按 §0.1 的裁决处理：
-   **布局可以让，门禁不能让**；改锚点仍走锚点变更单，**不得用路线自述的 `core_goal` 抵消它**。
+   **布局可以让，科学判断不能让**；改锚点仍走锚点变更单，**不得用路线自述的 `core_goal` 抵消它**。
 
 **每次新增 / 替换 / 删除 PDF 时：**
 
@@ -968,9 +974,9 @@ X021  ⟷  experiments/A/X021-identifiability/
 1. 分配唯一 `XID`（`X021` 形式），并在五处同时建立映射（§6.3）。
 2. 建 `experiments/<R>/<XID>-<slug>/`（README + manifest + config）。
 3. 结果落 `results/<R>/<XID>/`（`summary.md` + `summary.json` + `metrics.json`）。
-4. **预注册必须早于观察：** `experiments/` 与
-   `.research-lifecycle-protocol/routes/<R>/experiments/<XID>/preregistration.json` 冻结
-   `Outcome → state_delta`，之后不得追改。
+4. **运行记录不得互相覆盖：** 一次运行一个目录（如 `results/<R>/<XID>/runs/<run-id>/`），
+   停掉或失败也保留。可用 `python3 scripts/experiment_run.py new|run|mark` 生成。
+   预注册可选，写了才按冻结纪律处理。
 
 **自检（可机械执行的部分直接跑脚本）：**
 
@@ -1045,7 +1051,7 @@ X021  ⟷  experiments/A/X021-identifiability/
 | `AGENTS.md` / `README.md` / `INDEX.md` / `routes/**` / `docs/**` | `checkpoints/` |
 | `src/**` / `scripts/**` / `configs/**` | `logs/` |
 | `experiments/**/{README.md,manifest.json,config.yaml}` | `dataset/` |
-| `.research-lifecycle-protocol/**/research-state.json`、`history/*`、`experiments/*/preregistration.json`、`meta/*` | `.research-lifecycle-protocol/cache/`、`.research-lifecycle-protocol/runtime/` |
+| `.research-lifecycle-protocol/**/research-state.json`、`history/*`、`experiments/*/*`（若存在）、`meta/*` | `.research-lifecycle-protocol/cache/`、`.research-lifecycle-protocol/runtime/` |
 
 `results/` 视体积决定，但**至少 `summary.md` / `summary.json` / `metrics.json` 应保留**。
 
@@ -1055,8 +1061,8 @@ X021  ⟷  experiments/A/X021-identifiability/
   `/data/zhanglt/MoSA_store/`），用于 checkpoints、results、archive_code、
   Mesh artifact 等大文件；项目内可保留 `store` 软链接及 README。
 - `store` 不是 canonical Research State，也不是第二份科学事实。canonical state、
-  history、预注册和摘要仍按 §9 进入版本控制；不得因为产物外置而删除状态、失败记录、
-  预算或历史证据。
+  history、运行记录与摘要仍按 §9 进入版本控制；不得因为产物外置而删除状态、失败记录或
+  历史证据。
 - 本地向服务器同步只覆盖声明的代码、配置和脚本；排除产物与 store 内容，保护远程
   dataset/store/result 软链接，不以本地入口替换或解引用复制其内容。
 - 迁移前核对引用与运行任务，保留旧路径映射；用户指定新位置后才迁移，不得只改文档
@@ -1135,7 +1141,7 @@ human docs contain knowledge-worthy events.
 | 文档 | `routes/<R>/docs/` | 文档本身 |
 | Claim | STATUS / docs | `claims[]` |
 | Hypothesis | STATUS | `hypotheses[]` |
-| Experiment | `experiments/<R>/<XID>/README.md` | `experiments[]` + manifest |
+| Experiment | `experiments/<R>/<XID>/README.md` | `experiments[]` + 运行记录（`run.json`） |
 | Result | `results/<R>/<XID>/summary.md` | metrics + `evidence[]` |
 | Literature | `docs/refs/` | refs index + `literature[]` |
 | Failure | STATUS / result docs | `failures[]` |
@@ -1149,7 +1155,7 @@ human docs contain knowledge-worthy events.
 ## 项目组织与落盘规则的 L0 表述
 
 > 以下内容自 v2.2.0 起从 `SKILL.md` 的 L0 常驻核心迁出，本节为该规则的**权威落点**。
-> L0 只保留可判定的短约束与本节指针。来源：`SKILL.md` §1.4。
+> L0 只保留可判定的短约束与本节指针。来源：`SKILL.md` §6.3。
 
 **各路线产出的文档放该路线自己的 `routes/<R>/docs/`（扁平）；根目录 `docs/` 是跨路线共享区，
 至少保证有 `refs/`。根目录有 `README.md` 与 `INDEX.md`；每条路线有 `README.md`、
@@ -1173,7 +1179,7 @@ human docs contain knowledge-worthy events.
 │           └── A003-review-r01.md     # 审阅挂被审 ID；零填充轮次
 ├── src/                   # ★ canonical implementation（唯一；route 不复制代码，DI-6）
 ├── configs/routes/A/      # route 之间的差异用 config 表达
-├── experiments/A/<XID>/   # ★ 实验注册表：想做什么（pre-registration）
+├── experiments/A/<XID>/   # ★ 实验目录：想做什么（实验设计与意图）
 ├── results/A/<XID>/       # ★ 观察到什么（observation）
 ├── shared/                # 极小：无法归入 src/docs/configs 的多路线资产
 └── .research-lifecycle-protocol/routes/A/research-state.json   # 机器状态（不入 docs）

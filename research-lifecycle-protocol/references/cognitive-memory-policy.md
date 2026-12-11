@@ -47,7 +47,7 @@ unchanged, and `scripts/state_check.py` is unchanged. The layer is enforced by
    never clears a stop rule.
 3. Scheduler meta-memory stays in `scheduler.json`. Cognitive memory reads
    `operator_stats` and `eig_calibration`; it does not write them and never cites them as
-   evidence ([scheduler-policy.md](scheduler-policy.md) §6).
+   evidence ([phase-r9-r11-experiment-loop.md](phase-r9-r11-experiment-loop.md) §6).
 4. A cognitive entry that restates a canonical object without adding structure, boundary or
    prediction is a duplicate, not progress (rule `CM9`).
 

@@ -393,11 +393,18 @@ class BottleneckRetrievalTests(unittest.TestCase):
     def test_trigger_tables_have_the_same_ids_and_levels(self):
         root = SCRIPTS.parent
         # v2.2.0：`SKILL.md` 不再复制 T1—T8 表（重复的规则表就是第二个漂移源）。
-        # 比较对象改为仍然承载该表的副本；L0 只保留「按 T1—T8 扩检」的指针。
-        paths = [root / "README.md", root / "references" / "literature-policy.md",
+        # v3.0：README 也不再复制该表；承载者只剩 policy 与 phase 文档。
+        # L0 只保留「按文献检索纪律扩检」的指针，指向这两份权威文件。
+        paths = [root / "references" / "literature-policy.md",
                  root / "references" / "phase-r2-r5-field-mapping-retrieval.md"]
-        self.assertIn("T1—T8", (root / "SKILL.md").read_text(encoding="utf-8"),
-                      "L0 必须仍然指出扩检等级体系存在")
+        skill = (root / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("references/literature-policy.md", skill,
+                      "L0 必须指向承载 T1—T8 扩检等级的文献策略文件")
+        self.assertIn("references/phase-r2-r5-field-mapping-retrieval.md", skill,
+                      "L0 必须指向检索阶段的 phase 文档")
+        self.assertIn("T1—T8", (root / "references" /
+                                "phase-r2-r5-field-mapping-retrieval.md").read_text(),
+                      "phase 文档必须仍然声明 T1—T8 扩检等级体系")
         expected = {f"T{n}": "L3" if n in (1, 4, 6) else "L2"
                     for n in range(1, 9)}
         for path in paths:
@@ -413,15 +420,17 @@ class BottleneckRetrievalTests(unittest.TestCase):
 
     def test_web_search_precedes_local_and_multisource_in_instruction_copies(self):
         root = SCRIPTS.parent
-        for path in (root / "SKILL.md", root / "references" / "literature-policy.md"):
-            with self.subTest(path=path):
-                text = path.read_text()
-                self.assertLess(text.index("Step 0: 先尝试 web search"), text.index("Step 1:"))
-                self.assertLess(text.index("Step 1:"), text.index("Step 2:"))
+        # v3.0：L0 不再携带检索步骤（`Step 0`）指令副本，权威顺序只在 literature-policy §1。
+        policy_doc = (root / "references" / "literature-policy.md")
+        text = policy_doc.read_text()
+        self.assertLess(text.index("Step 0: 先尝试 web search"), text.index("Step 1:"))
+        self.assertLess(text.index("Step 1:"), text.index("Step 2:"))
         phase = (root / "references" / "phase-r2-r5-field-mapping-retrieval.md").read_text()
         self.assertLess(phase.index("## A0. 先尝试 web search"), phase.index("## A1."))
         self.assertLess(phase.index("## A1."), phase.index("## A2."))
-        for relative in ("README.md", "references/phase-r3-r6-discovery.md"):
+        # README 已不再复述检索顺序；仍复述该顺序的正式文档必须一致地 web search 在前。
+        for relative in ("references/literature-policy.md",
+                         "references/phase-r3-r6-discovery.md"):
             with self.subTest(path=relative):
                 text = (root / relative).read_text()
                 self.assertTrue(any(policy in text for policy in (

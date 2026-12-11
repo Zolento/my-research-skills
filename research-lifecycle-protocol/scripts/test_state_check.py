@@ -466,26 +466,26 @@ class TestHardRules(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 class TestV11V12(unittest.TestCase):
-    """V11（X2 不得承担 claim 判别）与 V12（failed 必须进 failures[]）—— Wave 2 首批闸门。"""
+    """V11（X2 阶段限制）已在 v3.0 删除；V12（failed 必须进 failures[]）仍有效。"""
 
-    def test_v11_x2_with_claim_targeted_is_hard(self) -> None:
+    def test_old_stage_rule_is_gone(self) -> None:
+        """v3.0：实验阶段不再是权限分类，X2 也能承担 claim 判别。"""
         doc = valid_state()
         doc["experiments"][0]["stage"] = "X2"
         report = sc.check_state(doc)
-        self.assertEqual(report.exit_code, sc.EXIT_HARD)
-        self.assertEqual(report.rules(), ["V11"])
-        self.assertEqual(report.violations[0].path, "experiments[0].claim_targeted")
+        self.assertEqual(report.exit_code, sc.EXIT_OK, report.summary())
+        self.assertNotIn("V11", report.rules())
+        self.assertNotIn("V11", sc.RULES)
 
-    def test_v11_x2_with_empty_claim_targeted_is_clean(self) -> None:
+    def test_stage_is_optional_metadata(self) -> None:
         doc = valid_state()
-        doc["experiments"][0]["stage"] = "X2"
-        doc["experiments"][0]["claim_targeted"] = []
+        del doc["experiments"][0]["stage"]
         self.assertEqual(sc.check_state(doc).exit_code, sc.EXIT_OK)
 
     def test_v12_failed_without_failure_record_is_hard(self) -> None:
         doc = valid_state()
         node = copy.deepcopy(doc["experiments"][0])
-        node.update(id="X99", stage="X3", status="failed", claim_targeted=["C0"])
+        node.update(id="X99", status="failed", claim_targeted=["C0"])
         doc["experiments"].append(node)
         report = sc.check_state(doc)
         self.assertEqual(report.exit_code, sc.EXIT_HARD)
@@ -499,8 +499,12 @@ class TestV11V12(unittest.TestCase):
         self.assertEqual(sc.check_state(doc).exit_code, sc.EXIT_OK)
 
 
-class TestV13V15(unittest.TestCase):
-    """V13（island 枚举）/ V14（generation 非负整数）/ V15（每 niche 留 elite）—— Wave 2 发现层。"""
+class TestV13V14(unittest.TestCase):
+    """V13（island 枚举）/ V14（generation 非负整数）。
+
+    V15（每个 live niche 留 elite）已在 v3.0 删除：niche 是 QD 归档工具，
+    不再对候选种群施加硬约束。
+    """
 
     def test_v13_illegal_island_is_hard(self) -> None:
         doc = valid_state(); doc["hypotheses"][0]["island"] = "PX"
@@ -534,24 +538,15 @@ class TestV13V15(unittest.TestCase):
         r = sc.check_state(doc)
         self.assertEqual(r.exit_code, sc.EXIT_HARD); self.assertEqual(r.rules(), ["V14"])
 
-    def test_v15_niche_without_elite_is_hard(self) -> None:
+    def test_old_niche_elite_rule_is_gone(self) -> None:
+        """v3.0：niche 里没有 elite 不再产生硬违规。"""
         doc = valid_state()
         doc["hypotheses"].append(dict(doc["hypotheses"][0], id="H2",
                                       niche="mechanism-shift", status="active"))
         r = sc.check_state(doc)
-        self.assertEqual(r.exit_code, sc.EXIT_HARD); self.assertEqual(r.rules(), ["V15"])
-
-    def test_v15_two_niches_each_with_elite_is_clean(self) -> None:
-        doc = valid_state()
-        doc["hypotheses"].append(dict(doc["hypotheses"][0], id="H2",
-                                      niche="mechanism-shift", status="elite"))
-        self.assertEqual(sc.check_state(doc).exit_code, sc.EXIT_OK)
-
-    def test_v15_elite_counts_even_with_active_sibling(self) -> None:
-        doc = valid_state()
-        doc["hypotheses"].append(dict(doc["hypotheses"][0], id="H2",
-                                      niche="assumption-shift", status="active"))
-        self.assertEqual(sc.check_state(doc).exit_code, sc.EXIT_OK)
+        self.assertEqual(r.exit_code, sc.EXIT_OK, r.summary())
+        self.assertNotIn("V15", r.rules())
+        self.assertNotIn("V15", sc.RULES)
 
     def test_v6_niche_must_be_preset_name(self) -> None:
         doc = valid_state(); doc["hypotheses"][0]["niche"] = "assumption-breaking"
@@ -578,10 +573,12 @@ class TestV16V17(unittest.TestCase):
         self.assertEqual(r.exit_code, sc.EXIT_HARD); self.assertEqual(r.rules(), ["V16"])
         self.assertEqual(r.violations[0].path, "hypotheses[0].operator")
 
-    def test_v16_missing_operator_is_hard(self) -> None:
+    def test_old_operator_requirement_is_gone(self) -> None:
+        """v3.0：operator 只在做进化谱系时要求；缺失不再是硬违规。"""
         doc = valid_state(); del doc["hypotheses"][0]["operator"]
         r = sc.check_state(doc)
-        self.assertEqual(r.exit_code, sc.EXIT_HARD); self.assertEqual(r.rules(), ["V16"])
+        self.assertEqual(r.exit_code, sc.EXIT_OK, r.summary())
+        self.assertNotIn("V16", r.rules())
 
     def test_v16_unknown_operator_is_hard(self) -> None:
         doc = valid_state(); doc["hypotheses"][0]["operator"] = "teleport"
@@ -631,11 +628,12 @@ class TestV16V17(unittest.TestCase):
 
     # --- V17 ---
 
-    def test_v17_missing_parents_is_hard(self) -> None:
+    def test_old_parents_requirement_is_gone(self) -> None:
+        """v3.0：parents 只在做进化谱系时要求；缺失等价于根节点。"""
         doc = valid_state(); del doc["hypotheses"][0]["parents"]
         r = sc.check_state(doc)
-        self.assertEqual(r.exit_code, sc.EXIT_HARD); self.assertEqual(r.rules(), ["V17"])
-        self.assertEqual(r.violations[0].path, "hypotheses[0].parents")
+        self.assertEqual(r.exit_code, sc.EXIT_OK, r.summary())
+        self.assertNotIn("V17", r.rules())
 
     def test_v17_parents_not_array_is_hard(self) -> None:
         doc = valid_state(); doc["hypotheses"][0]["parents"] = "H42"
@@ -883,26 +881,34 @@ class TestTableIntegrity(unittest.TestCase):
             # 4 列表格：| 阶段 | 读 | 写 | 文件 | → split("|") 得 6 段
             self.assertEqual(len(cells), 6, f"policy {stage} 列数 {len(cells)}")
 
-    def test_skill_stage_table_has_effect_column(self) -> None:
-        """v2.2.0 起 §4 是**能力索引**（阶段 / 名称 / 能做什么），读写单元格已下沉。
+    def test_skill_capability_table_has_no_read_write_columns(self) -> None:
+        """v3.0 §4 是**能力索引**：代号 / 能力 / 什么时候用。
 
-        原先是 7 列（含读、写），因此既能查「作用列空」，也会顺带比对读写格。
-        读写格现在只有 `research-state-policy` §5 一个权威（`release_check` 的
-        `step_readwrite_parity` 与 `step_stage_index_parity` 共同守着），这里保留
-        **作用列必须真实存在且不等于名称**这一条：名字不是能力说明。
+        旧版逐阶段读写表已删除；读写契约只在 `research-state-policy.md` §5。
+        本测试钉住新表形状与 R0—R14 的完整性。
         """
-        rows = self._rows("SKILL.md", "| Phase | 名称 |", "\n\n")
-        self.assertTrue(rows, "SKILL §4 读不到阶段行")
-        self.assertEqual(len(rows), 15, "SKILL §4 应恰好 15 个 R 阶段行（R0—R14）")
-        skill = (self.ROOT / "SKILL.md").read_text(encoding="utf-8")
-        self.assertIn("| **R9.O** |", skill, "SKILL §4 缺 R9.O 行")
+        text = (self.ROOT / "SKILL.md").read_text(encoding="utf-8")
+        anchor = "| 代号 | 能力 | 什么时候用 |"
+        self.assertIn(anchor, text)
+        section = text[text.index(anchor):]
+        header = section.split("\n", 1)[0]
+        self.assertNotIn("读", header)
+        self.assertNotIn("写", header)
+        rows = []
+        for line in section.split("\n")[2:]:
+            if not line.strip().startswith("|"):
+                break
+            cells = [cell.strip() for cell in line.split("|")]
+            match = re.match(r"^(R\d+)$", cells[1])
+            if match:
+                rows.append((match.group(1), cells))
+        self.assertEqual([stage for stage, _ in rows], [f"R{n}" for n in range(15)],
+                         "SKILL §4 能力索引必须覆盖 R0—R14 且按序")
         for stage, cells in rows:
             self.assertEqual(len(cells), 5, f"SKILL {stage} 列数 {len(cells)}")
-            name, effect = cells[2].strip(), cells[3].strip()
-            self.assertTrue(name, f"SKILL {stage} 名称列空")
-            self.assertTrue(effect, f"SKILL {stage} 作用列空")
-            self.assertNotEqual(effect, name, f"SKILL {stage} 作用列被名称覆盖")
-            self.assertGreater(len(effect), 4, f"SKILL {stage} 作用列过于敷衍")
+            self.assertTrue(cells[2], f"SKILL {stage} 能力列空")
+            self.assertTrue(cells[3], f"SKILL {stage} 用途列空")
+            self.assertNotEqual(cells[2], cells[3], f"SKILL {stage} 能力列被用途覆盖")
 
     def test_policy_file_column_points_to_real_file(self) -> None:
         rows = self._rows("references/research-state-policy.md", "| 阶段 | 读什么", "\n\n>")
@@ -1022,9 +1028,11 @@ class TestShapeGate(unittest.TestCase):
         self.assertEqual(self._shape(doc), ["S2"])
 
     # ---- S3 ----
-    def test_s3_stage_out_of_enum(self) -> None:
+    def test_old_stage_enum_is_gone(self) -> None:
+        """v3.0：stage 不再有冻结枚举，任意值都不产生 S3。"""
         doc = valid_state(); doc["experiments"][0]["stage"] = "X9"
-        self.assertEqual(self._shape(doc), ["S3"])
+        self.assertEqual(self._shape(doc), [])
+        self.assertNotIn(("experiments", "stage"), sc.ENUM_FIELDS)
 
     def test_s3_missing_required_enum(self) -> None:
         doc = valid_state(); doc["hypotheses"][0].pop("status")
@@ -1234,13 +1242,9 @@ class TestReadWriteTableParity(unittest.TestCase):
         return self._parse(text, self.POLICY_ANCHOR)
 
     def test_skill_stage_set_covers_policy(self) -> None:
-        """`SKILL.md` 不再复制读写单元格，但**不得漏掉任何阶段**。
-
-        读写格漂移由 `release_check.step_readwrite_parity`（policy ↔ phase 文档）承担，
-        这里守的是「L0 的能力索引覆盖了 policy 的每一个阶段」—— 复制消失，覆盖不变。
-        """
+        """L0 的能力索引必须覆盖 policy 的每一个读写阶段，但不再复制读写单元格。"""
         skill_text = (self.ROOT / "SKILL.md").read_text(encoding="utf-8")
-        stages = set(re.findall(r"^\| \*\*(R\d+(?:\.O)?)\*\*", skill_text, re.M))
+        stages = set(re.findall(r"^\| (R\d+) \|", skill_text, re.M))
         policy = self._policy()
         self.assertTrue(stages, "SKILL §4 读不到阶段行")
         self.assertTrue(policy, "policy §5 读/写表解析失败")
@@ -1278,9 +1282,10 @@ class TestContractKeyParity(unittest.TestCase):
         self.assertEqual(list(sc.CONTRACT_KEYS), list(tmpl["claims"][0]["contract"]))
 
     def test_validator_keys_match_r8_doc_table(self) -> None:
+        # v3.0 把 R8 文档改成编号章节：契约十键表在 §3.1，下一节 §3.2 是判据可判定性。
         text = (self.ROOT / "references" / "phase-r8-evidence-contract.md").read_text(encoding="utf-8")
-        begin = text.index("### R8.2.2")
-        end = text.index("### R8.2.3", begin)
+        begin = text.index("### 3.1 契约十键")
+        end = text.index("### 3.2 判据必须可判定", begin)
         self.assertEqual(list(sc.CONTRACT_KEYS),
                          re.findall(r"^\| `([a-z_]+)` \|", text[begin:end], re.M))
 
@@ -1303,9 +1308,10 @@ class TestR8ContractParity(unittest.TestCase):
     SPEC = "references/phase-r8-evidence-contract.md"
 
     def _spec_keys(self):
+        # v3.0 章节号：契约十键表 = §3.1，判据可判定性 = §3.2。
         text = (self.ROOT / self.SPEC).read_text(encoding="utf-8")
-        begin = text.index("### R8.2.2")
-        end = text.index("### R8.2.3", begin)
+        begin = text.index("### 3.1 契约十键")
+        end = text.index("### 3.2 判据必须可判定", begin)
         return re.findall(r"^\| `([a-z_]+)` \|", text[begin:end], re.M)
 
     def test_spec_contract_table_has_ten_keys(self) -> None:
@@ -1464,10 +1470,12 @@ class TestNegativeStatusAuthority(unittest.TestCase):
     ROOT = pathlib.Path(__file__).resolve().parent.parent
 
     def test_no_table_authorizes_r8_for_a_negative_status(self) -> None:
+        # v3.0：policy §3.3 的升级权限表与 phase-r8 §3.3 的迁移表是两份不同标题的表，
+        # 但都不允许把负向状态直接授权给 R8。
         for rel, anchor in (("references/research-state-policy.md",
                              "| 目标迁移 | 最低需要 | 授权方 |"),
                             ("references/phase-r8-evidence-contract.md",
-                             "| 迁移 | 门槛 | 归属 |")):
+                             "| 迁移 | 门槛 | 谁做 |")):
             text = (self.ROOT / rel).read_text(encoding="utf-8")
             block = text[text.index(anchor):]
             block = block[:block.index("\n\n")]
@@ -1480,7 +1488,8 @@ class TestNegativeStatusAuthority(unittest.TestCase):
     def test_detection_and_mutation_are_separated(self) -> None:
         text = (self.ROOT / "references/phase-r8-evidence-contract.md").read_text(encoding="utf-8")
         self.assertIn("**证据检测 ≠ 认识论状态突变。**", text)
-        self.assertIn("必须转 R10", text)
+        # 新文档的措辞是「写 refuting_evidence，然后转 R10」。
+        self.assertIn("然后转 R10", text)
 
     def test_policy_states_the_only_legal_action(self) -> None:
         text = (self.ROOT / "references/research-state-policy.md").read_text(encoding="utf-8")
@@ -1690,37 +1699,26 @@ class TestSemanticInvariants(unittest.TestCase):
         # 旧行为（强制保活 + 把 system behavior 记成科学未知）不得回来
         self.assertNotIn("进化不得让某个 island 的候选全被", section)
 
-    def test_operator_stats_has_a_documented_shape(self) -> None:
-        # carrier 有模板但没有 spec 就是 A4 类缺陷（有槽位、无规则）
-        text = self._read("references/scheduler-policy.md")
-        self.assertIn("### 4.1 `operator_stats`", text)
-        for field in ("generations", "viable", "killed", "dormant",
-                      "recurring_failure_patterns"):
-            self.assertIn(field, text, f"§4.1 未登记 operator_stats 字段 {field}")
-
-    def test_operator_stats_template_matches_the_policy(self) -> None:
-        """carrier 与 spec 必须同形 —— 有槽位无规则（或反过来）都是 A4 类缺陷。"""
-        tmpl = json.loads((self.ROOT / "templates" / "scheduler.template.json")
-                          .read_text(encoding="utf-8"))
-        self.assertEqual(set(tmpl["operator_stats"]),
-                         {"note", "by_operator", "recurring_failure_patterns"})
-        section = self._read("references/scheduler-policy.md")
-        section = section[section.index("### 4.1"):section.index("## 5. 运行时机")]
-        self.assertEqual({m.group(1) for m in re.finditer(r"`by_operator\[<算子>\]\.(\w+)`", section)},
-                         {"generations", "viable", "killed", "dormant"})
-
     def test_r12_maps_narrative_outcomes_to_status_sections(self) -> None:
-        # 映射的权威位置是 phase-r12 的 D9.4.4；L0 保留一句话复述。
+        # 映射的权威位置是 phase-r12 的 D9.4.4；v3.0 的 L0 不再复述这条映射，
+        # 落盘分节由 project-layout.md 的 STATUS.md 骨架承载。
         text = self._read("references/phase-r12-narrative.md")
         self.assertIn("Most important negative findings", text)
         self.assertIn("Strongest supported findings", text)
-        skill = self._read("SKILL.md")
-        self.assertIn("Most important negative findings", skill)
-        self.assertIn("Strongest supported findings", skill)
+        layout = self._read("references/project-layout.md")
+        for section in ("## Strongest supported findings", "## Most important negative findings"):
+            self.assertIn(section, layout, f"STATUS.md 的结论分节缺 {section}")
 
     def test_global_checklist_scopes_venue_standards_to_r12_r13(self) -> None:
-        text = self._read("SKILL.md")
-        self.assertIn("只有 R12 / R13 的 venue calibration 与投稿评估**引用具体顶会标准", text)
+        # v3.0 的 L0 不再带全局清单；会议标准的适用范围落在 roles.md 与 R3—R6 文档里，
+        # 且两处都必须把它锁在 R12 / R13 的 venue calibration。
+        roles = self._read("references/roles.md")
+        self.assertIn("只用于 venue calibration", roles,
+                      "roles.md 未把会议审稿人锁在 venue calibration")
+        self.assertIn("R12 / R13", roles)
+        discovery = self._read("references/phase-r3-r6-discovery.md")
+        self.assertIn("`venue calibration` **只存在于 R12 / R13**", discovery,
+                      "R3—R6 必须明确 venue calibration 不属于发现阶段")
 
     def test_challenging_candidate_admission_has_no_mechanical_gate(self) -> None:
         """已知缺口：锚点关系只写在文档里，`hypotheses[]` 没有对应字段。
@@ -1817,7 +1815,7 @@ class TestReleaseCheckGate(unittest.TestCase):
     def _mutate(self, rel, old, new, step):
         path = self.ROOT / rel
         original = path.read_text(encoding="utf-8")
-        self.assertIn(old, original, msg=f"{rel} 里找不到待改文本")
+        self.assertTrue(old in original, f"{rel} 里找不到待改文本：{old!r}")
         path.write_text(original.replace(old, new, 1), encoding="utf-8")
         try:
             return step()
@@ -1848,13 +1846,14 @@ class TestReleaseCheckGate(unittest.TestCase):
         self.assertFalse(ok, "读写格漂移时该步骤必须 FAIL")
 
     def test_stage_index_step_detects_a_missing_stage(self) -> None:
-        ok, _ = self._mutate("SKILL.md", "| **R14** |", "| **RX14** |",
+        # v3.0 的 §4 能力索引行首不再加粗：`| R14 | 决策 | ... |`。
+        ok, _ = self._mutate("SKILL.md", "| R14 |", "| RX14 |",
                              self.rc.step_stage_index_parity)
         self.assertFalse(ok, "阶段缺失时该步骤必须 FAIL")
 
     def test_stage_index_step_detects_the_read_write_table_coming_back(self) -> None:
-        ok, _ = self._mutate("SKILL.md", "| Phase | 名称 | 能做什么 |",
-                             "| Phase | 名称 | 能做什么 | 读 | 写 |",
+        ok, _ = self._mutate("SKILL.md", "| 代号 | 能力 | 什么时候用 |",
+                             "| 代号 | 能力 | 什么时候用 | 读 | 写 |",
                              self.rc.step_stage_index_parity)
         self.assertFalse(ok, "读写单元格回流到 L0 时该步骤必须 FAIL")
 
@@ -1958,56 +1957,6 @@ class TestNoThirdScoringSystem(unittest.TestCase):
         self.assertNotIn("venue", row)
 
 
-class TestV15LiveNicheSemantics(unittest.TestCase):
-    """MAJOR-6 收口：V15 的 live niche 语义必须在**全部 active 文档**里一致。
-
-    起因：`_v15()` 与 `RULES["V15"]` 早已是「只有 live niche 才要求 elite」，
-    selftest 也有「niche 全 killed → exit 0」，但 active 文档仍写着
-    「每个**出现过的** niche 至少一条 elite」，R4.3 甚至规定
-    「单候选 niche 的 elite 被 archive 时 R14 不得 archive」，R6.2 又写
-    「进化不得让某 niche 失去 elite」。
-    **校验器改对了，执行规范没改对** —— 执行者会据此把合法状态判成违规。
-    """
-
-    ROOT = pathlib.Path(__file__).resolve().parent.parent
-    DOCS = ("references/phase-r3-r6-discovery.md", "references/research-state-policy.md",
-            "references/narrative-patterns.md", "SKILL.md",
-            "scripts/state_check.py")
-    BANNED = ("每个出现过的 niche", "每个出现过的 `niche`",
-              "不得把它 `archive`", "进化不得让某个 niche 失去 elite",
-              '本仓库没有"关闭 niche"机制')
-
-    def test_banned_wording_is_gone(self) -> None:
-        offenders = []
-        for rel in self.DOCS:
-            text = (self.ROOT / rel).read_text(encoding="utf-8")
-            for word in self.BANNED:
-                if word in text:
-                    offenders.append(f"{rel}: {word}")
-        self.assertEqual(offenders, [], "V15 旧措辞仍在 active 文档：\n  " + "\n  ".join(offenders))
-
-    def test_validator_top_comment_matches_the_rule(self) -> None:
-        text = (self.ROOT / "scripts" / "state_check.py").read_text(encoding="utf-8")
-        self.assertIn("V15 每个 **live niche**", text)
-
-    def test_policy_states_the_canonical_reading(self) -> None:
-        text = (self.ROOT / "references" / "research-state-policy.md").read_text(encoding="utf-8")
-        self.assertIn("live niche = 至少存在一个", text)
-        self.assertIn("候选全部 `killed` / `archived` 的 niche 合法为空", text)
-
-    def test_all_dead_niche_is_legal(self) -> None:
-        doc = valid_state()
-        for hypothesis in doc["hypotheses"]:
-            hypothesis["status"] = "killed"
-        self.assertNotIn("V15", sc.check_state(doc, source="<test>").rules())
-
-    def test_live_niche_without_elite_is_hard(self) -> None:
-        doc = valid_state()
-        for hypothesis in doc["hypotheses"]:
-            hypothesis["status"] = "active"
-        self.assertIn("V15", sc.check_state(doc, source="<test>").rules())
-
-
 class TestControlledLanguageGate(unittest.TestCase):
     """受控中文 linter（默认档）在 `examples/` 与 `templates/` 上**硬违规必须为 0**。
 
@@ -2037,13 +1986,11 @@ class TestControlledLanguageGate(unittest.TestCase):
         self.assertTrue((self.ROOT / self.LINTER).is_file(), f"{self.LINTER} 不存在")
 
 
-class TestSemanticEntryFirst(unittest.TestCase):
-    """MEDIUM：语义入口优先，`phase=` 降为专家 / 调试覆盖。
+class TestOldSemanticEntryMechanismIsGone(unittest.TestCase):
+    """v3.0：SKILL.md 删除了 §0 的「四语义入口 / phase= 专家覆盖」机制。
 
-    起因：`description` 承诺「日常用四个入口 start-project / continue-research /
-    explore / audit，用户不需要知道 `R` 编号」，但 §0 的标题与兜底规则都是 phase-first
-    （「未给 phase，**先反问用户**要跑哪些阶段」）。两套 UX 并存的结果是
-    「用户一调用 → Agent 盯着 `R0`—`R14` 不知道从哪开始」。
+    入口选择改由自然语言任务描述决定，`preset-registry.json` / `context_planner.py`
+    承担语义入口到预设的映射。L0 不再要求用户先选入口或阶段。
     """
 
     ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -2053,44 +2000,31 @@ class TestSemanticEntryFirst(unittest.TestCase):
     def _skill(self):
         return (self.ROOT / "SKILL.md").read_text(encoding="utf-8")
 
-    def _section0(self):
-        text = self._skill()
-        return text[text.index("## 0. 入口"):text.index("| Phase | 名称 |")]
+    def test_old_semantic_entry_section_is_gone(self) -> None:
+        skill = self._skill()
+        self.assertNotIn("## 0. 入口", skill)
+        self.assertNotIn("语义入口", skill)
 
-    def _prompts(self):
-        return (self.ROOT / "references" / "invocation-prompts.md").read_text(encoding="utf-8")
-
-    def test_section_title_is_semantic_entry_first(self) -> None:
-        self.assertIn("## 0. 入口：**语义入口优先**", self._skill())
-
-    def test_four_tiers_appear_in_the_fixed_order(self) -> None:
-        section = self._section0()
-        positions = []
-        for tier in self.TIERS:
-            self.assertIn(tier, section, f"§0 缺少解析层：{tier}")
-            positions.append(section.index(tier))
-        self.assertEqual(positions, sorted(positions), "四层的顺序被改动了")
-
-    def test_phase_is_labelled_as_an_expert_override(self) -> None:
-        section = self._section0()
-        self.assertIn("专家 / 调试覆盖", section)
-
-    def test_all_four_entries_are_documented_in_both_files(self) -> None:
-        skill, prompts = self._skill(), self._prompts()
+    def test_old_four_entry_names_are_gone_from_l0(self) -> None:
+        skill = self._skill()
         for entry in self.ENTRIES:
-            self.assertIn(entry, skill, f"§0 未登记语义入口 {entry}")
-            self.assertIn(entry, prompts, f"invocation-prompts 未登记入口 {entry}")
+            self.assertNotIn(entry, skill, f"L0 仍在要求语义入口 {entry}")
 
-    def test_argument_hint_promotes_the_semantic_entries(self) -> None:
+    def test_old_tier_parsing_is_gone(self) -> None:
+        skill = self._skill()
+        for tier in self.TIERS:
+            self.assertNotIn(tier, skill)
+
+    def test_argument_hint_is_a_natural_language_task(self) -> None:
         fm = self._skill()[3:self._skill().index("\n---\n", 3)]
-        self.assertRegex(fm, r'argument-hint:\s*"<start-project\|continue-research\|explore\|audit>')
+        self.assertIn('argument-hint: "[研究任务的自然语言描述]', fm)
+        self.assertNotIn("phase=", fm)
 
-    def test_no_rule_asks_the_user_to_pick_stages_first(self) -> None:
-        self.assertNotIn("若未给出 phase，**先反问用户**", self._skill())
-
-    def test_phase_override_does_not_silently_beat_a_semantic_entry(self) -> None:
-        # 两者同时出现必须显式声明裁决，不得静默选一个
-        self.assertIn("不要同时给出语义入口与 `phase=`", self._section0())
+    def test_skill_starts_from_the_task_not_a_stage_choice(self) -> None:
+        skill = self._skill()
+        self.assertIn("科研能力按需调用", skill)
+        self.assertIn("**R 编号只是索引。**", skill)
+        self.assertNotIn("若未给出 phase", skill)
 
     def test_last_updated_scope_is_pinned(self) -> None:
         text = (self.ROOT / "references" / "project-layout.md").read_text(encoding="utf-8")
@@ -2183,97 +2117,6 @@ class TestQdNicheDecoupling(unittest.TestCase):
         self.assertNotRegex(section, r"`N\d+`", "Next recommended actions 不得用 `N<k>` 当动作序号")
 
 
-class TestEigContract(unittest.TestCase):
-    """HIGH-4：EIG 的生产者 / 消费者必须分开，`actual` 由结构化 delta 支撑。
-
-    起因：`scheduler-policy` 的自检要求「每个 done 实验都有 predicted 与 actual 的对照」，
-    但既没有规定 actual 从什么事实算，也没有模板承载 —— `EIG ÷ cost` 于是能退化成
-    「LLM 自己觉得这个实验挺有信息量」。
-    """
-
-    ROOT = pathlib.Path(__file__).resolve().parent.parent
-    DELTA_KEYS = ("claim_status_changes", "uncertainty_changes",
-                  "hypothesis_status_changes", "new_uncertainties",
-                  "unexpected_observations")
-    RATINGS = ("high", "medium", "low", "zero")
-
-    def _policy(self):
-        return (self.ROOT / "references" / "scheduler-policy.md").read_text(encoding="utf-8")
-
-    def _template(self):
-        return json.loads((self.ROOT / "templates" / "scheduler.template.json")
-                          .read_text(encoding="utf-8"))
-
-    def _section_61(self):
-        text = self._policy()
-        return text[text.index("### 6.1"):text.index("## 7.")]
-
-    def test_producer_and_consumer_are_named(self) -> None:
-        section = self._section_61()
-        self.assertIn("R9  scheduling", section)
-        self.assertIn("R11 state update", section)
-        self.assertIn("predicted_information_gain", section)
-        self.assertIn("actual_information_gain", section)
-
-    def test_rating_enum_is_frozen_and_complete(self) -> None:
-        section = self._section_61()
-        for rating in self.RATINGS:
-            self.assertIn(f"`{rating}`", section, f"§6.1 未登记 rating 值 {rating}")
-
-    def test_template_record_has_every_required_key(self) -> None:
-        record = self._template()["eig_calibration"]["records"][0]
-        for key in ("experiment", "predicted_information_gain", "observed_delta",
-                    "actual_information_gain"):
-            self.assertIn(key, record)
-
-    def test_template_delta_shape_matches_the_doc(self) -> None:
-        delta = self._template()["eig_calibration"]["records"][0]["observed_delta"]
-        self.assertEqual(sorted(delta), sorted(self.DELTA_KEYS))
-        section = self._section_61()
-        for key in self.DELTA_KEYS:
-            self.assertIn(f'"{key}"', section, f"§6.1 未登记 observed_delta 键 {key}")
-
-    def test_template_rating_is_supported_by_its_delta(self) -> None:
-        record = self._template()["eig_calibration"]["records"][0]
-        delta = record["observed_delta"]
-        if record["actual_information_gain"] == "high":
-            supported = bool(delta["claim_status_changes"]) or any(
-                change.get("status_to") == "closed" for change in delta["uncertainty_changes"])
-            self.assertTrue(supported, "模板里的 high rating 没有 delta 支撑")
-
-    def test_the_bare_rating_contract_is_gone(self) -> None:
-        text = self._policy()
-        self.assertNotIn("`actual_information_gain` 的对照记录。", text)
-
-    def test_report_is_honest_about_validator_boundary(self) -> None:
-        self.assertIn("scheduler-check", self._policy())
-        self.assertIn("does not choose a scientific decision", " ".join(self._policy().split()))
-
-    def test_actual_information_gain_has_a_mechanical_gate(self) -> None:
-        import execution_gate as eg
-        from test_evidence_outcome import fixture
-        import evidence_outcome as eo
-        result = eo.apply(*fixture(), timestamp='2026-10-08T00:00:00+00:00')
-        self.assertEqual(result['status'], 'PASS')
-        state = result['state']; x = state['experiments'][-1]
-        delta, rating = eg.actual_eig(x['outcome_analysis'])
-        scheduler = dict(state_version=state['state_version'], next_actions=[],
-                         eig_calibration=dict(records=[dict(experiment=x['id'],
-                         predicted_information_gain='high', observed_delta=delta,
-                         actual_information_gain=rating)]))
-        self.assertEqual(eg.scheduler_check(state, scheduler)['status'], 'PASS')
-        scheduler['eig_calibration']['records'][0]['observed_delta']['new_uncertainties'] = ['U999']
-        self.assertEqual(eg.scheduler_check(state, scheduler)['status'], 'FAIL')
-
-    def test_r11_is_named_as_the_writer(self) -> None:
-        text = (self.ROOT / "references" / "phase-r9-r11-experiment-loop.md").read_text(encoding="utf-8")
-        self.assertIn("eig_calibration.records", text)
-
-    def test_r9_is_named_as_the_producer(self) -> None:
-        text = (self.ROOT / "references" / "phase-r9-r11-experiment-loop.md").read_text(encoding="utf-8")
-        self.assertIn("predicted_information_gain", text)
-
-
 class TestR11PartialUncertainty(unittest.TestCase):
     """HIGH-3：R11 必须允许 `high → medium → low` 的部分下降。
 
@@ -2282,11 +2125,20 @@ class TestR11PartialUncertainty(unittest.TestCase):
     """
 
     ROOT = pathlib.Path(__file__).resolve().parent.parent
-    DELTA_CODES = ("①", "②", "③", "④", "⑤", "⑥", "⑦")
+    # v3.0：R11 的「有信息量」判据仍是七条，但改为 §9.1 的 prose 列表（不再是 ①—⑦ 表）。
+    DELTA_CONDITIONS = (
+        "claim 状态或证据引用变了",
+        "某条 `U` 下降一级",
+        "某条 `U` 转 `closed`",
+        "hypothesis 状态变了",
+        "新增由 `unexpected` 引出的 `U`",
+        "登记了 `unexpected`",
+        "本次判 `inconclusive` 并写入",
+    )
 
     def _r11(self):
         text = (self.ROOT / "references" / "phase-r9-r11-experiment-loop.md").read_text(encoding="utf-8")
-        return text[text.index("## R11"):text.index("## 自检")]
+        return text[text.index("## 9. R11"):text.index("## 10. 自检")]
 
     def test_the_banned_rule_is_gone(self) -> None:
         self.assertNotIn("只关不增", self._r11())
@@ -2297,9 +2149,12 @@ class TestR11PartialUncertainty(unittest.TestCase):
         self.assertIn("可保持 `open`", text)
 
     def test_seven_delta_conditions_are_listed(self) -> None:
-        text = self._r11()
-        for code in self.DELTA_CODES:
-            self.assertIn(f"| {code} |", text, f"R11 的 delta 表缺条件 {code}")
+        # 行内换行会把短语切开，按去空白后的文本比对。
+        text = re.sub(r"\s+", "", self._r11())
+        self.assertEqual(len(self.DELTA_CONDITIONS), 7, "判据必须恰好七条")
+        for condition in self.DELTA_CONDITIONS:
+            self.assertIn(re.sub(r"\s+", "", condition), text,
+                          f"R11 的信息量判据缺 {condition}")
 
     def test_policy_states_the_two_axes_are_independent(self) -> None:
         text = (self.ROOT / "references" / "research-state-policy.md").read_text(encoding="utf-8")
@@ -2350,9 +2205,15 @@ class TestCandidateBoundary(unittest.TestCase):
         text = (self.ROOT / "references" / "project-layout.md").read_text(encoding="utf-8")
         self.assertIn("populations/intermediates/", text)
 
-    def test_skill_entry_states_the_p3_boundary(self) -> None:
-        text = (self.ROOT / "SKILL.md").read_text(encoding="utf-8")
-        self.assertIn("`P3` 只产 typed intermediate，不产 candidate", text)
+    def test_skill_defers_the_p3_boundary_to_the_r3_doc(self) -> None:
+        """v3.0：L0 不再复制 P3 细节；权威定义在 R3 文档与 project-layout。"""
+        skill = (self.ROOT / "SKILL.md").read_text(encoding="utf-8")
+        self.assertNotIn("P3", skill)
+        r3 = (self.ROOT / "references" / "phase-r3-r6-discovery.md").read_text(encoding="utf-8")
+        self.assertIn("只产 typed intermediate（`abstract_skeleton`）", r3)
+        self.assertIn("不进 `hypotheses[]`、不产 `C`", r3)
+        layout = (self.ROOT / "references" / "project-layout.md").read_text(encoding="utf-8")
+        self.assertIn("populations/intermediates/", layout)
 
     def test_genealogy_stays_within_hypotheses(self) -> None:
         # `parents` 只引用 `H`：P3 的来源关系不得进 state 谱系
@@ -2414,13 +2275,18 @@ class TestPhaseDocNoLegacyFlow(unittest.TestCase):
 
     def test_r8_deliverables_exclude_experiment_plan(self) -> None:
         # project-layout.md §2.2 把 experiment-plan.md 归 R9—R11。
+        # v3.0 的 R8 文档用编号章节：交付物表在 §9，下一节 §10 是自检。
         text = (self.ROOT / self.R8).read_text(encoding="utf-8")
-        begin = text.index("## R8.4 交付物与落盘")
-        end = text.index("## 读 / 写 World Model", begin)
-        for line in text[begin:end].splitlines():
-            if line.startswith("| **"):
-                self.assertNotIn("NNN-experiment-plan.md", line,
-                                 "experiment-plan.md 属于 R9—R11，不得出现在 R8 交付物表")
+        begin = text.index("## 9. 交付物")
+        end = text.index("## 10. 自检", begin)
+        section = text[begin:end]
+        self.assertIn("`experiment-plan.md` 不属于 R8", section,
+                      "R8 必须明确 experiment-plan.md 不归自己")
+        for line in section.splitlines():
+            if not line.strip().startswith("|"):
+                continue
+            self.assertNotIn("NNN-experiment-plan.md", line,
+                             "experiment-plan.md 属于 R9—R11，不得出现在 R8 交付物表")
 
     def test_r8_states_contract_ownership_boundary(self) -> None:
         text = (self.ROOT / self.R8).read_text(encoding="utf-8")
@@ -2450,11 +2316,12 @@ class TestV18V19(_Wave5RuleTest):
 
     # ---- V18：validity 四键 ----
 
-    def test_v18_validity_missing(self):
+    def test_old_validity_requirement_is_gone(self):
+        """v3.0：validity 是可选的新鲜度标记；缺失不报 V18。"""
         doc = valid_state()
         del doc["claims"][0]["validity"]
-        self.assertEqual(self._rules(doc), ["V18"])
-        self.assertEqual(self._status(doc), sc.EXIT_HARD)
+        self.assertNotIn("V18", self._rules(doc))
+        self.assertEqual(self._status(doc), sc.EXIT_OK)
 
     def test_v18_status_out_of_enum(self):
         doc = valid_state()
@@ -2576,12 +2443,14 @@ class TestV20V21(_Wave5RuleTest):
 
     # ---- V21：结果预注册 ----
 
-    def test_v21_done_without_preregistration(self):
+    def test_old_preregistration_requirement_is_gone(self):
+        """v3.0：预注册是可选的科研方法；done 的实验没有它仍是合法状态。"""
         doc = valid_state()
         for exp in doc["experiments"]:
             if exp["status"] == "done":
                 exp["preregistration"] = None
-        self.assertIn("V21", self._rules(doc))
+        self.assertNotIn("V21", self._rules(doc))
+        self.assertEqual(self._status(doc), sc.EXIT_OK)
 
     def test_v21_done_frozen_after_result(self):
         doc = valid_state()
@@ -2652,8 +2521,43 @@ class TestCarrierCompleteness(unittest.TestCase):
                 found.setdefault(match.group(1), set()).add(match.group(2))
         return found
 
+    def _exempt_fields(self) -> Dict[str, set]:
+        """v3.0：**可选**字段与**历史槽位**不要求模板承载。
+
+        模板是骨架，不是全字段 schema。`policy §3.x` 的「必填」列标 ❌ / 可选 的字段
+        （含 `experiments[].stage` 与「执行完成 ≠ 分析完成」后的 `result_at_state_version`）
+        可以缺省；`§3.13` 登记的历史槽位（`execution_protocol` / `result_pending` /
+        `failures[].stop_rules` …）不再有登记要求。把它们当成 carrier 缺口会把
+        「可选 / 已退役」误判成「文档授权写一个不存在的位置」。
+        """
+        policy = (self.ROOT / "references" / "research-state-policy.md").read_text(encoding="utf-8")
+        exempt: Dict[str, set] = {}
+        sections = list(re.finditer(r"^### 3\.\d+ .*?`(\w+)\[\]`", policy, re.M))
+        for index, section in enumerate(sections):
+            end = (sections[index + 1].start() if index + 1 < len(sections)
+                   else policy.index("## 4. ", section.start()))
+            block = policy[section.start():end]
+            for row in re.finditer(
+                    r"^\| `([A-Za-z_][A-Za-z0-9_.]*)` \|.*?\| *(?:❌|可选) *\|", block, re.M):
+                exempt.setdefault(section.group(1), set()).add(row.group(1))
+        historical = policy[policy.index("### 3.13"):]
+        # 只取 §3.13 表格里登记的历史槽位，避免把正文里提到的现行字段（如 claims[].status）
+        # 误当成「不需要承载」。
+        for line in historical.splitlines():
+            if not line.lstrip().startswith("|"):
+                continue
+            for name in re.findall(r"`(\w+\[\]\.[A-Za-z0-9_.]+)`", line):
+                obj, field_name = name.split("[].")
+                exempt.setdefault(obj, set()).add(field_name)
+        # §3.13 正文声明的两个**可选**失败记忆槽位：写了就让下一个实验读，不写不算违规。
+        for obj, field_name in (("failures", "negative_knowledge"),
+                                ("failures", "stop_rules")):
+            exempt.setdefault(obj, set()).add(field_name)
+        return exempt
+
     def test_every_write_table_field_has_a_carrier(self):
         template = self._template()
+        exempt = self._exempt_fields()
         missing: List[str] = []
         for obj, fields in sorted(self._write_table_fields().items()):
             entries = template.get(obj)
@@ -2663,8 +2567,11 @@ class TestCarrierCompleteness(unittest.TestCase):
             sample = entries[0]
             for field in sorted(fields):
                 head = field.split(".")[0]
-                if head not in sample:
-                    missing.append(f"{obj}[].{field}：写表要求它，模板条目却没有这个键")
+                if head in sample:
+                    continue
+                if head in exempt.get(obj, set()):
+                    continue
+                missing.append(f"{obj}[].{field}：写表要求它，模板条目却没有这个键")
         self.assertEqual(
             missing, [],
             msg="Carrier 缺口（写表授权了一个不存在的位置）：\n  " + "\n  ".join(missing),
@@ -2793,10 +2700,12 @@ class TestSkillFrontmatter(unittest.TestCase):
         match = re.search(r'version:\s*"([0-9]+\.[0-9]+\.[0-9]+)"', fm)
         self.assertIsNotNone(match, "metadata.version 必须是被引号包住的 X.Y.Z")
 
-    def test_argument_hint_points_at_phase_not_mode(self):
+    def test_argument_hint_is_not_a_phase_or_mode_selector(self):
+        """v3.0：入口是自然语言任务；phase/mode 都不再作为 hint 参数。"""
         fm = self._frontmatter()
-        self.assertIn("phase=", fm, "argument-hint 必须用 phase= 入口")
-        self.assertNotIn("mode=", fm, "不得再出现已退役的 mode= 入口")
+        self.assertNotIn("phase=", fm)
+        self.assertNotIn("mode=", fm)
+        self.assertIn("研究任务的自然语言描述", fm)
 
     def test_trigger_keywords_are_retained(self):
         """触发词是发现能力的实质；数量骤降说明有人把描述改瘦了。"""

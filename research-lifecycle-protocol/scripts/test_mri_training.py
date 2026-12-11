@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""test_mri_training.py — MRI Research Contract v1.0 的执行绑定测试（stdlib unittest，不联网）
+"""test_mri_training.py — MRI Research Contract v1.0 的科学校验测试（stdlib unittest，不联网）
 
 运行：
     python3 -m unittest discover -s scripts -p "test_*.py"
@@ -7,19 +7,20 @@
 
 为什么需要它
 ------------
-v2.3.1 的执行器把 `mri_training.selection == "full_val_gt"` 写死，并要求领域 profile 的
-GT 可用且参与选模。于是用户批准的 `gt_free_frozen` **文档加了也跑不起来**。修这一条不能只改
-文档：必须同时有两侧 fixture，否则下次又会退化成「只有一种合法模式」。
+v3.0 删除了执行门禁与 `execution_binding()`，但保留了 `validate_report()`：它是训练报告
+与领域 profile（GT 边界 / 选模协议 / CSM 来源）一致性的唯一科学入口。新 run/report 工具
+必须直接调用它，不得再引入 receipt 形状的绑定。
 
 覆盖点
 ------
 1. `sync-agents` 幂等：二次同步不改文件；项目原有非受管文字不丢；受管标记只出现一次。
 2. `full_val_gt`：合法通过；`best_val_metric` 只收 PSNR / complex_NMSE；少字段拒绝。
-3. `gt_free_frozen`：合法通过（含冻结字段与真实预注册文件）；
+3. `gt_free_frozen`：合法通过（含冻结字段与真实选模方案文件）；
    缺任一冻结字段、缺源文件、声明 `best_val_metric`、profile 相反 —— 全部拒绝。
 4. 交叉一致性：profile 的 `gt.available` / `uses_gt` / `metric` / `direction` 必须与配置相符。
-5. 禁止项：`uses_loss_measurements: true` 即使其它字段齐全也拒绝。
-6. `evaluation_only` 模式不需要选模字段，但仍要求受管段一致。
+5. 禁止项：`uses_loss_measurements: true` 在 profile 层仍被 DP6 拒绝。
+6. `report_ref` 必须真实存在、内容一致，其 SHA-256 进入摘要。
+7. 新契约：一份科学上合法的 full-val 报告不需要预注册 / receipt / EIG / 预算 / stage。
 """
 
 from __future__ import annotations
@@ -49,12 +50,10 @@ PROFILE = {
                                            "mask_sharing_allowed": True}},
         "acs": {"usage": "frozen_protocol"},
     },
-    "frozen": {"components": ["backbone"], "forbidden_changes": ["主干权重"]},
     "metrics": {
         "primary": {"name": "complex_nmse", "threshold": 0.02,
-                    "frozen_before_results": True, "frozen_at_state_version": 1},
+                    "direction": "lower_is_better"},
     },
-    "resources": {"gpu_hours_budget": 12},
 }
 
 
@@ -121,6 +120,7 @@ class ProjectCase(unittest.TestCase):
                                              encoding="utf-8")
         self.state_path = (self.root / rlp.STORAGE_ROOT / "routes/A/research-state.json")
         self.state_path.parent.mkdir(parents=True)
+        # No preregistration, stage, EIG, budget or receipt in the state.
         self.state_path.write_text(json.dumps({
             "_schema": "research-idea-pipeline/research-state@1", "state_version": 1,
             "contract": {}, "claims": [], "evidence": [], "assumptions": [],
@@ -141,6 +141,10 @@ class ProjectCase(unittest.TestCase):
     def set_profile(self, profile: dict) -> None:
         self.profile_path.write_text(json.dumps(profile), encoding="utf-8")
 
+    def active_profile(self):
+        _profile_id, report = domain_profile.active_profile(self.state_path)
+        return report
+
     def write_report(self, selection: str, csm_mode: str,
                      name: str = "docs/dev/training-report.md") -> str:
         """写一份与配置描述同一套设置的训练前报告。"""
@@ -154,22 +158,19 @@ class ProjectCase(unittest.TestCase):
             encoding="utf-8")
         return name
 
-    def bind(self, report: dict, *, materialize: bool = True):
-        """绑定前把 report_ref 落地成真实文件，token 取自本用例的 report。
-
-        ``materialize=False`` 用于测试报告缺失或与配置不一致的情形。
-        """
+    def validate(self, report: dict, *, materialize: bool = True):
+        """绑定前把 report_ref 落地成真实文件，再走保留下来的 validate_report()。"""
         if materialize and isinstance(report.get("report_ref"), str):
             csm = report.get("csm")
             mode = csm.get("mode") if isinstance(csm, dict) else "dataset_stored"
             report = dict(report)
             report["report_ref"] = self.write_report(
                 str(report.get("selection")), str(mode))
-        return mt.execution_binding(self.state_path, {}, [{"mri_training": report}])
+        return mt.validate_report(report, self.root, self.active_profile())
 
     def rejects(self, report: dict, needle: str, *, materialize: bool = True) -> None:
         with self.assertRaises(ValueError) as caught:
-            self.bind(report, materialize=materialize)
+            self.validate(report, materialize=materialize)
         self.assertIn(needle, str(caught.exception))
 
 
@@ -185,24 +186,30 @@ class SyncTests(ProjectCase):
         self.assertEqual(text.count(mt.BEGIN), 1)
         self.assertEqual(text.count(mt.END), 1)
 
-    def test_hand_edit_of_managed_block_is_detected(self) -> None:
+    def test_hand_edit_of_managed_block_is_restored_by_sync(self) -> None:
         agents = self.root / "AGENTS.md"
         agents.write_bytes(agents.read_bytes().replace(b"gt_free_frozen", b"gt_free_custom"))
-        self.rejects(gt_report(), "MRI_TRAINING_AGENTS")
+        self.assertTrue(mt.sync_agents(self.root))
+        text = agents.read_text(encoding="utf-8")
+        self.assertIn("gt_free_frozen", text)
+        self.assertNotIn("gt_free_custom", text)
 
-    def test_missing_agents_file_blocks_training(self) -> None:
+    def test_missing_agents_file_is_created(self) -> None:
         (self.root / "AGENTS.md").unlink()
-        self.rejects(gt_report(), "MRI_TRAINING_AGENTS")
+        self.assertTrue(mt.sync_agents(self.root))
+        text = (self.root / "AGENTS.md").read_text(encoding="utf-8")
+        self.assertIn(mt.BEGIN, text)
+        self.assertIn(mt.END, text)
 
 
 class FullValGtTests(ProjectCase):
     def test_legal_gt_selection_passes(self) -> None:
-        binding = self.bind(gt_report())
-        self.assertEqual(binding["report_digests"].__len__(), 1)
-        self.assertEqual(len(binding["policy_sha256"]), 64)
+        selection, summary = self.validate(gt_report())
+        self.assertEqual(selection, "full_val_gt")
+        self.assertEqual(len(summary["report_ref"]["sha256"]), 64)
 
     def test_complex_nmse_is_legal(self) -> None:
-        self.assertIsNotNone(self.bind(gt_report(best_val_metric="complex_NMSE")))
+        self.assertIsNotNone(self.validate(gt_report(best_val_metric="complex_NMSE")))
 
     def test_bare_nmse_is_rejected(self) -> None:
         self.rejects(gt_report(best_val_metric="NMSE"), "complex_NMSE")
@@ -220,8 +227,10 @@ class FullValGtTests(ProjectCase):
         self.rejects(gt_report(), "MRI_TRAINING_GT")
 
     def test_loss_measurement_selection_is_forbidden(self) -> None:
-        self.set_profile(gt_profile(uses_loss_measurements=True))
-        self.rejects(gt_report(), "MRI_TRAINING_SELECTION")
+        """The no-leakage rule survives in domain_profile DP6 (the receipt wrapper is gone)."""
+        findings = domain_profile.validate(gt_profile(uses_loss_measurements=True),
+                                           profile="mri-reconstruction")
+        self.assertTrue(any(f.rule == "DP6" for f in findings), findings)
 
 
 class GtFreeTests(ProjectCase):
@@ -230,9 +239,10 @@ class GtFreeTests(ProjectCase):
         self.set_profile(gt_free_profile())
 
     def test_legal_gt_free_selection_passes(self) -> None:
-        """这一条是本次修复的核心：合法 GT-free 必须能通过，而不是靠关掉检查。"""
-        binding = self.bind(gt_free_report())
-        self.assertEqual(len(binding["report_digests"]), 1)
+        """合法 GT-free 必须能通过，而不是靠关掉检查。"""
+        selection, summary = self.validate(gt_free_report())
+        self.assertEqual(selection, "gt_free_frozen")
+        self.assertEqual(summary["selection_metric"], "lambda_holdout_nmse")
 
     def test_each_frozen_field_is_enforced(self) -> None:
         for field in mt.GT_FREE_FIELDS:
@@ -283,7 +293,7 @@ class CsmSourceTests(ProjectCase):
         return gt_report(csm=csm)
 
     def test_dataset_stored_passes(self) -> None:
-        self.assertIsNotNone(self.bind(gt_report()))
+        self.assertIsNotNone(self.validate(gt_report()))
 
     def test_dataset_stored_requires_source_and_identity(self) -> None:
         for field in ("source", "sample_identity"):
@@ -304,7 +314,7 @@ class CsmSourceTests(ProjectCase):
         profile = gt_profile()
         profile["acquisition"]["coils"] = 1
         self.set_profile(profile)
-        self.assertIsNotNone(self.bind(gt_report(csm={"mode": "not_applicable"})))
+        self.assertIsNotNone(self.validate(gt_report(csm={"mode": "not_applicable"})))
 
     def test_multicoil_not_applicable_is_rejected(self) -> None:
         """多线圈不得用 not_applicable 当逃生门（P0-2）。"""
@@ -324,13 +334,13 @@ class CsmSourceTests(ProjectCase):
         profile = gt_profile()
         profile["acquisition"].pop("coils")
         self.set_profile(profile)
-        self.assertIsNotNone(self.bind(gt_report(
+        self.assertIsNotNone(self.validate(gt_report(
             csm={"mode": "not_applicable", "coil_count": 1})))
         self.rejects(gt_report(csm={"mode": "not_applicable", "coil_count": 8}),
                      "只适用于单线圈")
 
     def test_joint_estimation_with_frozen_protocol_passes(self) -> None:
-        self.assertIsNotNone(self.bind(self.joint()))
+        self.assertIsNotNone(self.validate(self.joint()))
 
     def test_joint_estimation_requires_protocol_ref(self) -> None:
         csm = {"mode": "joint_estimation", "eval_reference": "stored"}
@@ -346,7 +356,7 @@ class CsmSourceTests(ProjectCase):
 
     def test_non_frozen_eval_reference_needs_ref(self) -> None:
         self.rejects(self.joint(eval_reference="method_estimate"), "csm.eval_reference_ref")
-        self.assertIsNotNone(self.bind(self.joint(
+        self.assertIsNotNone(self.validate(self.joint(
             eval_reference="method_estimate",
             eval_reference_ref="docs/dev/joint-sense-protocol.md")))
 
@@ -361,7 +371,7 @@ class CsmSourceTests(ProjectCase):
         profile["acquisition"]["coils"] = 1
         profile["acquisition"]["coil_sensitivity"] = {"mode": "not_applicable"}
         self.set_profile(profile)
-        self.assertIsNotNone(self.bind(gt_report(csm={"mode": "not_applicable"})))
+        self.assertIsNotNone(self.validate(gt_report(csm={"mode": "not_applicable"})))
 
     def test_profile_not_applicable_on_multicoil_is_rejected(self) -> None:
         profile = gt_profile()
@@ -372,7 +382,7 @@ class CsmSourceTests(ProjectCase):
 
 
 class ReportRefTests(ProjectCase):
-    """P1-4：`report_ref` 必须是真实文件、内容与配置一致，并进入绑定摘要。"""
+    """P1-4：`report_ref` 必须是真实文件、内容与配置一致，并进入摘要。"""
 
     def test_missing_report_file_is_rejected(self) -> None:
         self.rejects(gt_report(report_ref="docs/dev/absent-report.md"),
@@ -391,12 +401,12 @@ class ReportRefTests(ProjectCase):
     def test_matching_report_is_bound_by_digest(self) -> None:
         reference = self.write_report("full_val_gt", "dataset_stored")
         report = gt_report(report_ref=reference)
-        first = self.bind(report, materialize=False)
-        # 报告被改动后，绑定摘要必须变化：receipt 才会判 RECEIPT_CONTENT_MISMATCH
+        _selection, first = self.validate(report, materialize=False)
         path = self.root / reference
         path.write_text(path.read_text(encoding="utf-8") + "\n补一行。\n", encoding="utf-8")
-        second = self.bind(report, materialize=False)
-        self.assertNotEqual(first["report_digests"], second["report_digests"])
+        _selection, second = self.validate(report, materialize=False)
+        self.assertNotEqual(first["report_ref"]["sha256"],
+                            second["report_ref"]["sha256"])
 
     def test_directory_as_report_ref_is_rejected(self) -> None:
         (self.root / "docs/dev/adir").mkdir(parents=True, exist_ok=True)
@@ -407,15 +417,15 @@ class ReportRefTests(ProjectCase):
 class ReportLintWiringTests(ProjectCase):
     """P1-5：训练报告要经过既有结构 lint；它只报告，不新增科研门禁。"""
 
-    def test_lint_status_is_recorded_in_the_binding(self) -> None:
-        binding = self.bind(gt_report())
-        self.assertTrue(binding["report_digests"])
-        # 摘要存在即说明 lint 被调用过；具体 status 由报告内容决定
-        summary = mt.validate_report_ref(
+    def test_lint_status_is_recorded_in_the_validation_summary(self) -> None:
+        _selection, summary = self.validate(gt_report())
+        self.assertIn("lint", summary["report_ref"])
+        self.assertIn(summary["report_ref"]["lint"]["status"],
+                      ("OK", "WARN", "BLOCK", "UNAVAILABLE"))
+        direct = mt.validate_report_ref(
             {"report_ref": "docs/dev/training-report.md"}, self.root,
             "full_val_gt", "dataset_stored")
-        self.assertIn("lint", summary)
-        self.assertIn(summary["lint"]["status"], ("OK", "WARN", "BLOCK", "UNAVAILABLE"))
+        self.assertIn("lint", direct)
 
     def test_hollow_report_is_reported_by_lint(self) -> None:
         path = self.root / "docs/dev/hollow.md"
@@ -427,9 +437,9 @@ class ReportLintWiringTests(ProjectCase):
         self.assertEqual(summary["lint"]["status"], "BLOCK")
         self.assertIn("REP-03", summary["lint"]["rules"])
 
-    def test_lint_does_not_block_execution(self) -> None:
-        """结构 lint 是 advisory：它不阻止绑定，只记录。"""
-        self.assertIsNotNone(self.bind(gt_report()))
+    def test_lint_does_not_block_validation(self) -> None:
+        """结构 lint 是 advisory：它不阻止校验，只记录。"""
+        self.assertIsNotNone(self.validate(gt_report()))
 
 
 class SelectionProtocolTests(ProjectCase):
@@ -445,23 +455,9 @@ class SelectionProtocolTests(ProjectCase):
         self.rejects(gt_free_report(), "model_selection.protocol")
 
     def test_agreement_passes(self) -> None:
-        self.assertIsNotNone(self.bind(gt_report()))
+        self.assertIsNotNone(self.validate(gt_report()))
         self.set_profile(gt_free_profile())
-        self.assertIsNotNone(self.bind(gt_free_report()))
-
-
-class EvaluationOnlyTests(ProjectCase):
-    def test_evaluation_only_needs_no_selection(self) -> None:
-        binding = mt.execution_binding(
-            self.state_path, {}, [{"mri_training": {"mode": "evaluation_only"}}])
-        self.assertIsNotNone(binding)
-        self.assertEqual(binding["report_digests"], [])
-
-    def test_unknown_mode_is_rejected(self) -> None:
-        with self.assertRaises(ValueError) as caught:
-            mt.execution_binding(self.state_path, {},
-                                 [{"mri_training": {"mode": "dry"}}])
-        self.assertIn("mode", str(caught.exception))
+        self.assertIsNotNone(self.validate(gt_free_report()))
 
 
 class ProfileRuleTests(ProjectCase):
@@ -475,11 +471,6 @@ class ProfileRuleTests(ProjectCase):
         findings = domain_profile.validate(
             gt_free_profile(uses_gt=True), profile="mri-reconstruction")
         self.assertTrue(any(f.rule == "DP6" for f in findings))
-
-    def test_no_profile_means_no_binding(self) -> None:
-        self.profile_path.unlink()
-        (self.root / "AGENTS.md").write_text("# 纯项目\n", encoding="utf-8")
-        self.assertIsNone(mt.execution_binding(self.state_path, {}, [{"mri_training": gt_report()}]))
 
 
 class ProfileCsmRuleTests(ProjectCase):
@@ -523,6 +514,18 @@ class ProfileCsmRuleTests(ProjectCase):
         findings = domain_profile.validate(gt_profile(), profile="mri-reconstruction")
         self.assertFalse([f for f in findings
                           if f.path.startswith("acquisition.coil_sensitivity")])
+
+
+class ScientificContractTests(ProjectCase):
+    """v3：科学上合法的训练报告不需要预注册 / receipt / EIG / 预算 / stage。"""
+
+    def test_full_val_gt_validates_without_process_artifacts(self) -> None:
+        selection, summary = self.validate(gt_report())
+        self.assertEqual(selection, "full_val_gt")
+        self.assertIn("report_ref", summary)
+        self.assertNotIn("preregistration", json.dumps(summary))
+        self.assertEqual(self.state_path.read_text(encoding="utf-8").find(
+            "preregistration"), -1)
 
 
 if __name__ == "__main__":

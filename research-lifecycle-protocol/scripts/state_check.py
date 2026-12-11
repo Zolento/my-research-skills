@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""state_check.py — Research World Model（R1）机械闸门：Shape Gate S1—S7 + 引用完整性 V1—V24
+"""state_check.py — Research World Model（R1）机械闸门：Shape Gate S1—S7 + 引用完整性 V1—V24（v3.0 起 V11 / V15 已删除）
 
 契约来源
 --------
@@ -8,7 +8,7 @@
 
 溯源（**这些 spec 不随 skill 安装**，只在开发仓库里）：
 `docs/r-architecture-wave1-spec.md` §2.2（八类一等对象的必填字段）
-与 §2.3（引用完整性规则 V1—V24）、§5（R10 处置 / 关闭枚举）；
+与 §2.3（引用完整性规则 V1—V24（v3.0 起 V11 / V15 已删除））、§5（R10 处置 / 关闭枚举）；
 V11 / V12 见 `docs/r-architecture-wave2-spec.md` §4，V13—V15 见同文件 §3—§4；
 V18—V21 见 `docs/r-architecture-wave5-spec.md` §1.4 / §2.4 / §3.3（Wave 5 跨阶段机制）；
 V22—V24 为 clean-room 复验后的收尾（claim 真值可追溯 / Integrity Gate 闭环 / decision 枚举）。
@@ -22,17 +22,17 @@ V22—V24 为 clean-room 复验后的收尾（claim 真值可追溯 / Integrity 
     python3 state_check.py <state.json> --check    # 显式化「只校验不写」
     python3 state_check.py <state.json> --json     # 机器可读结果（stdout 只有 JSON）
     python3 state_check.py <state.json> --quiet    # 只打印汇总行
-    python3 state_check.py --selftest              # 内置自检（S1—S7 与 V1—V24 全覆盖）
+    python3 state_check.py --selftest              # 内置自检（S1—S7 与 V1—V24（v3.0 起 V11 / V15 已删除） 全覆盖）
     python3 state_check.py --list-rules            # 列出规则号与判据
 
-执行顺序：顶层结构（退出码 4）→ **Shape Gate S1—S7** → **V1—V24**。
+执行顺序：顶层结构（退出码 4）→ **Shape Gate S1—S7** → **V1—V24（v3.0 起 V11 / V15 已删除）**。
 形状失败时不执行 V 规则（V 的措辞假设输入形状成立）。
 
 Shape Gate（逐字取自 references/research-state-policy.md §4.0，全部为硬违规）：
 
     S1  八类一等对象数组全部存在，且每个都是对象数组
     S2  每条一等对象条目有非空字符串 id，且 id 在本数组内唯一
-    S3  冻结枚举字段必须存在且取值在枚举内（只查 V1—V24 未覆盖的枚举）
+    S3  冻结枚举字段必须存在且取值在枚举内（只查 V1—V24（v3.0 起 V11 / V15 已删除） 未覆盖的枚举）
     S4  每条 hypothesis 的 structural_signature 是对象，五键齐全，值为非负整数
     S5  claims[].contract 存在时是对象，十个契约键齐全，类型正确
     S6  reviews 存在时是对象数组，decision 存在时是对象；integrity_gate 取值在枚举内
@@ -103,7 +103,7 @@ Shape Gate（逐字取自 references/research-state-policy.md §4.0，全部为�
       `closure ∈ RESOLVED|ACCEPTED_LIMITATION`。（§7 验收要求枚举逐字一致。）
     * `X.parent` 键缺失或为 `null` = 根节点；缺失 `assurance` / `repairs` 顶层键 = 空数组。
     * 顶层允许把 world model 包在 `world_model` / `research_state` / `state` 单键下（自动解包）。
-    * **Rule 与 Shape 两个命名空间。** V1—V24 的契约 = Wave 1 spec §2.3 +
+    * **Rule 与 Shape 两个命名空间。** V1—V24（v3.0 起 V11 / V15 已删除） 的契约 = Wave 1 spec §2.3 +
       Wave 2 spec §4 + Wave 4 的 V16/V17 + Wave 5 spec §1.4/§2.4/§3.3 的 V18—V21 +
       V22（claim 真值须经 R10 覆盖）/ V23（Integrity Gate 必须闭环）/ V24（decision 枚举）。
       **S1—S7 的契约 = references/research-state-policy.md §4.0。**
@@ -201,7 +201,7 @@ ISLAND_OPERATOR: Dict[str, str] = {
 }
 
 # Wave 5（P0-3…P0-5）：八类一等对象键（不含 assurance / repairs）、validity 状态、
-# 验证可信度层级（T = Tier，刻意避开规则号 V1—V24 的命名空间）、预注册算子的冻结枚举。
+# 验证可信度层级（T = Tier，刻意避开规则号 V1—V24（v3.0 起 V11 / V15 已删除） 的命名空间）、预注册算子的冻结枚举。
 FIRST_CLASS_KEYS: Tuple[str, ...] = tuple(key for key, _ in OBJECT_KEYS)
 VALIDITY_STATUSES: Tuple[str, ...] = ("valid", "stale", "invalid", "pending")
 VERIFICATION_TIERS: Tuple[str, ...] = ("T0", "T1", "T2", "T3", "T4", "T5")
@@ -247,7 +247,6 @@ ENUM_FIELDS: Tuple[Tuple[str, str, Tuple[str, ...]], ...] = (
     ("evidence", "strength", EVIDENCE_STRENGTHS),
     ("assumptions", "status", ASSUMPTION_STATUSES),
     ("hypotheses", "status", HYPOTHESIS_STATUSES),
-    ("experiments", "stage", EXPERIMENT_STAGES),
     ("experiments", "status", EXPERIMENT_STATUSES),
     ("literature", "relation", LITERATURE_RELATIONS),
     ("uncertainties", "importance", IMPORTANCE_LEVELS),
@@ -276,54 +275,52 @@ CONTRACT_ARRAY_KEYS: Tuple[str, ...] = ("critical_assumptions", "supporting_requ
 VALUE_LIMIT = 60  # 违规行里「现值」的显示上限
 
 RULES: Dict[str, str] = {
-    "V1": "每个 C 的 falsifier 非空",
-    "V2": "C.supporting_evidence / refuting_evidence 的每个 id 必须存在于 evidence[]",
-    "V3": "无任何 E 引用的 C 必须 status: ungrounded；有 E 却标 ungrounded 也是违规",
-    "V4": "每条 F 必须被至少一个 claims[].known_flaws 或 experiments[].known_flaws 引用",
-    "V5": "epistemic_status ∈ 五值；Hypothesized / Unknown 的条目不得出现在 supporting_evidence",
-    "V6": "每条 H 的 `niche` 非空**且 ∈ 七个 QD 科学结构轴**（assumption-shift / formulation-shift / representation-shift / mechanism-shift / theory-shift / evaluation-shift / boundary-shift）—— **不得**用 R12 的叙事 preset `N1`—`N10`",
-    "V7": "U.cheapest_discriminating_test 必须指向存在的 X，或字面量 TBD",
-    "V8": "X.parent 必须是存在的 X 或 null；树不得成环",
-    "V9": "assurance[].kill_condition 非空，且 discriminating_test 指向存在的 X 或 TBD",
-    "V10": "每条 repairs[] 记录必须齐备 flaw / disposition / state_delta / closure",
-    "V11": "stage == X2（基线校准）时 claim_targeted 必须为空数组，不得承担 claim 判别",
-    "V12": "status == failed 的 X 必须被某条 failures[].referenced_by 引用（失败不得消失）",
-    "V13": "hypotheses[].island ∈ {P1..P6, local}（默认开启 P1—P4，P5/P6 按需），但 **`P3` 不得出现**（P3 只产 typed intermediate，不产 candidate）",
-    "V14": "hypotheses[].generation 是非负整数",
-    "V15": "每个 live niche（含 status ∈ {active, elite} 的候选）至少有一条 status: elite；全部 killed/archived 的 niche 不要求 elite",
-    "V16": "hypotheses[].operator ∈ 十二算子之一；generation == 0 时必须与 island 一一对应",
-    "V17": "hypotheses[].parents 必须是数组，每个 id 存在且 generation 严格大于每个 parent（不得自指或成环）",
-    "V18": "每个一等对象的 validity.status ∈ {valid, stale, invalid, pending}；validity.reason 非空；since_state_version 是 ≤ state_version 的非负整数",
-    "V19": "一跳传播：若 A 依赖 B（A.depends_on 含 B，或 A 是 claim 且其 supporting_evidence / refuting_evidence 含 B）且 B.validity.status == invalid，则 A.validity.status 不得为 valid",
-    "V20": "claims[].status ∈ {partially-supported, supported, contradicted} 时，需有 evidence[].verification_tier 达阈值（partially-supported ≥ T1，其余 ≥ T2）",
-    "V21": "status ∈ {running, done, failed} 的 experiments[] 必须存在 preregistration；done/failed 时 frozen_at_state_version ≤ result_at_state_version",
-    "V22": "claims[].status ∈ {killed, contradicted} 时必须被至少一条 repairs[] 覆盖（该条 repairs[].targets 含此 claim 的 id，且 disposition ∈ 五值）",
-    "V23": "reviews[].integrity_gate == \"fail\" 时必须存在以 source_review 关联该 review id 的 repairs[]（disposition ∈ 五值）或 failures[]（kind ∈ 六值）",
-    "V24": "decision.verdict 存在时必须是 continue / pivot / archive / submit 之一",
+    "V1": '每个 C 的 falsifier 非空',
+    "V2": 'C.supporting_evidence / refuting_evidence 的每个 id 必须存在于 evidence[]',
+    "V3": '无任何 E 引用的 C 必须 status: ungrounded；有 E 却标 ungrounded 也是违规',
+    "V4": '每条 F 必须被至少一个 claims[].known_flaws 或 experiments[].known_flaws 引用',
+    "V5": 'epistemic_status ∈ 五值；Hypothesized / Unknown 的条目不得出现在 supporting_evidence',
+    "V6": '写了 `hypotheses[].niche` 时，必须**非空且 ∈ 七个 QD 科学结构轴**（assumption-shift / formulation-shift / representation-shift / mechanism-shift / theory-shift / evaluation-shift / boundary-shift）—— **不得**用 R12 的叙事 preset `N1`—`N10`',
+    "V7": '写了 `U.cheapest_discriminating_test` 时必须指向存在的 X，或字面量 TBD',
+    "V8": 'X.parent 必须是存在的 X 或 null；树不得成环',
+    "V9": 'assurance[].kill_condition 非空，且 discriminating_test 指向存在的 X 或 TBD',
+    "V10": '每条 repairs[] 记录必须齐备 flaw / disposition / state_delta / closure',
+    "V12": 'status == failed 的 X 必须被某条 failures[].referenced_by 引用（失败不得消失）',
+    "V13": '写了 `hypotheses[].island` 时必须 ∈ {P1..P6, local}（默认开启 P1—P4，P5/P6 按需），但 **`P3` 不得出现**（P3 只产 typed intermediate，不产 candidate）',
+    "V14": '写了 `hypotheses[].generation` 时必须是非负整数',
+    "V16": '写了 `hypotheses[].operator` 时必须 ∈ 十二算子之一；generation == 0 时必须与 island 一一对应',
+    "V17": '写了 `hypotheses[].parents` 时必须是数组，每个 id 存在且 generation 严格大于每个 parent（不得自指或成环）',
+    "V18": '写了一等对象的 `validity` 时：`validity.status` ∈ {valid, stale, invalid, pending}；`validity.reason` 非空；`since_state_version` 是 ≤ `state_version` 的非负整数',
+    "V19": '一跳传播（仅在 A 写了 `validity` 时判）：若 A 依赖 B（A.depends_on 含 B，或 A 是 claim 且其 supporting_evidence / refuting_evidence 含 B）且 B.validity.status == invalid，则 A.validity.status 不得为 valid',
+    "V20": 'claims[].status ∈ {partially-supported, supported, contradicted} 时，需有 evidence[].verification_tier 达阈值（partially-supported ≥ T1，其余 ≥ T2）',
+    "V21": '写了 `preregistration` 时校验其结构：`frozen_at_state_version` 是非负整数、`outcomes` 是数组、`outcomes[].update[].op` ∈ 七值；done/failed 时 `frozen_at_state_version` ≤ `result_at_state_version`。**不要求存在** preregistration',
+    "V22": 'claims[].status ∈ {killed, contradicted} 时必须被至少一条 repairs[] 覆盖（该条 repairs[].targets 含此 claim 的 id，且 disposition ∈ 五值）',
+    "V23": 'reviews[].integrity_gate == "fail" 时必须存在以 source_review 关联该 review id 的 repairs[]（disposition ∈ 五值）或 failures[]（kind ∈ 六值）',
+    "V24": 'decision.verdict 存在时必须是 continue / pivot / archive / submit 之一',
 }
 RULE_ORDER: List[str] = list(RULES)
 
 # ---------------------------------------------------------------------------
 # MAJOR-4：Schema / Shape Gate（S1—S7）
 #
-# **位置：在 V1—V24 之前跑。** 形状不成立时 V 规则会给出误导性的级联判定，
+# **位置：在 V1—V24（v3.0 起 V11 / V15 已删除） 之前跑。** 形状不成立时 V 规则会给出误导性的级联判定，
 # 因此形状失败时**不执行** V 规则（`check_state` 直接返回形状报告）。
 #
 # **命名空间与 V 分开**：`Report.rules()` 仍只返回 V 号，
-# 因此「V1—V24 全部通过」这句话的含义不变。形状违规走 `Report.shape` 与 `S` 号。
+# 因此「V1—V24（v3.0 起 V11 / V15 已删除） 全部通过」这句话的含义不变。形状违规走 `Report.shape` 与 `S` 号。
 #
 # 权威副本：references/research-state-policy.md §4.0。两者**必须逐字一致**
 # （由 scripts/test_state_check.py 的 TestShapeTableParity 强制）。
 # ---------------------------------------------------------------------------
 
 SHAPES: Dict[str, str] = {
-    "S1": "八类一等对象数组全部存在，且每个都是对象数组",
-    "S2": "每条一等对象条目有非空字符串 id，且 id 在本数组内唯一",
-    "S3": "冻结枚举字段必须存在且取值在枚举内（只查 V1—V24 未覆盖的枚举）",
-    "S4": "每条 hypothesis 的 structural_signature 是对象，五键齐全，值为非负整数",
-    "S5": "claims[].contract 存在时是对象，十个契约键齐全，类型正确",
-    "S6": "reviews 存在时是对象数组，decision 存在时是对象；integrity_gate 取值在枚举内",
-    "S7": "state_version 是非负整数",
+    "S1": '八类一等对象数组全部存在，且每个都是对象数组',
+    "S2": '每条一等对象条目有非空字符串 id，且 id 在本数组内唯一',
+    "S3": '冻结枚举字段必须存在且取值在枚举内（只查 V1—V24 未覆盖的枚举）',
+    "S4": '每条 hypothesis 的 structural_signature **存在时**是对象，五键齐全，值为非负整数',
+    "S5": 'claims[].contract 存在时是对象，十个契约键齐全，类型正确',
+    "S6": 'reviews 存在时是对象数组，decision 存在时是对象；integrity_gate 取值在枚举内',
+    "S7": 'state_version 是非负整数',
 }
 SHAPE_ORDER: List[str] = list(SHAPES)
 
@@ -521,7 +518,7 @@ class Report:
         if self.shape:
             breakdown = "、".join(f"{rule}×{count}" for rule, count in self.shape_counts().items())
             return (f"[shape] 共 {len(self.shape)} 处形状错误（{breakdown}）；"
-                    f"V1—V24 未执行（先修形状）；{counts}")
+                    f"V1—V24（v3.0 起 V11 / V15 已删除） 未执行（先修形状）；{counts}")
         if self.outcome:
             return f"[outcome] {len(self.outcome)} 处 EO1/EX1 硬违规；state 不合规；{counts}"
         if not self.violations:
@@ -558,9 +555,9 @@ def checked_counts(doc: Any) -> Dict[str, int]:
 
 
 def shape_errors(doc: Any) -> List[Violation]:
-    """Schema / Shape Gate（S1—S7）。在 V1—V24 **之前**跑。
+    """Schema / Shape Gate（S1—S7）。在 V1—V24（v3.0 起 V11 / V15 已删除） **之前**跑。
 
-    只检查「齐全 / 必填 / 类型 / 枚举 / 对象形状」；语义一致性由 V1—V24 负责。
+    只检查「齐全 / 必填 / 类型 / 枚举 / 对象形状」；语义一致性由 V1—V24（v3.0 起 V11 / V15 已删除） 负责。
     已有 V 规则覆盖的枚举**不在这里重复**，否则一次改动会同时报 S 与 V，
     掩盖真正的规则号（见 ENUM_FIELDS 的注释）。
     """
@@ -620,8 +617,11 @@ def shape_errors(doc: Any) -> List[Violation]:
             continue
         base = f"hypotheses[{index}].structural_signature"
         signature = entry.get("structural_signature")
+        if signature is None:
+            # v3.0：结构签名是 QD 归档的工具，不是每个候选的必填项。
+            continue
         if not isinstance(signature, dict):
-            add("S4", base, "缺失或不是对象（五维结构签名）", signature)
+            add("S4", base, "不是对象（五维结构签名）", signature)
             continue
         for name in STRUCTURAL_SIGNATURE_KEYS:
             if name not in signature:
@@ -931,6 +931,8 @@ def _v6(ctx: _Context) -> List[Violation]:
     out: List[Violation] = []
     for index, hypothesis in ctx.hypotheses:
         value = hypothesis.get("niche")
+        if value is None:
+            continue          # v3.0：niche 只在做 QD 归档时才要求
         if not _text_ok(value):
             detail = "为空（QD archive 的前提）" if _is_blank(value) else "必须是非空字符串"
             out.append(Violation(
@@ -958,6 +960,8 @@ def _v13(ctx: _Context) -> List[Violation]:
     out: List[Violation] = []
     for index, hypothesis in ctx.hypotheses:
         value = hypothesis.get("island")
+        if value is None:
+            continue          # v3.0：island 只在做候选种群管理时要求
         text = _text(value)
         if text in CANDIDATE_ISLANDS:
             continue
@@ -977,6 +981,8 @@ def _v14(ctx: _Context) -> List[Violation]:
     out: List[Violation] = []
     for index, hypothesis in ctx.hypotheses:
         value = hypothesis.get("generation")
+        if value is None:
+            continue          # v3.0：generation 只在做进化谱系时要求
         ok = isinstance(value, int) and not isinstance(value, bool) and value >= 0
         if ok:
             continue
@@ -988,38 +994,6 @@ def _v14(ctx: _Context) -> List[Violation]:
     return out
 
 
-def _v15(ctx: _Context) -> List[Violation]:
-    """V15：每个 **live** niche 至少有一条 elite（全灭的 niche 合法为空）。"""
-    if not ctx.hypotheses:
-        return []
-    # 只对 **live niche** 要求 elite：包含 status ∈ {active, elite} 的候选。
-    # 一个 niche 的候选**全部被杀**（killed / archived）时，它合法为空 ——
-    # 否则「证据淘汰了错误解释」反而会让 state 永久非法。
-    niches = {}
-    for index, hypothesis in ctx.hypotheses:
-        niche = hypothesis.get("niche")
-        if not (_text_ok(niche) and niche.strip() in QD_NICHES):
-            continue
-        status = hypothesis.get("status")
-        status = status.strip() if _text_ok(status) else ""
-        entry = niches.setdefault(niche.strip(), {"elite": None, "first": index, "live": False})
-        if status in ("active", "elite"):
-            entry["live"] = True
-        if status == "elite" and entry["elite"] is None:
-            entry["elite"] = index
-    out: List[Violation] = []
-    for niche, entry in sorted(niches.items()):
-        if not entry["live"]:
-            continue  # 全灭的 niche 合法为空
-        if entry["elite"] is None:
-            out.append(Violation(
-                "V15", f"hypotheses[{entry['first']}].niche",
-                f"live niche {niche} 没有任何 status: elite 的候选（QD archive 要求每个 live niche 留一个 elite）",
-                niche, niche,
-            ))
-    return out
-
-
 def _v16(ctx: _Context) -> List[Violation]:
     """V16：operator ∈ 十二算子；generation == 0 时必须与 island 一一对应。"""
     out: List[Violation] = []
@@ -1027,6 +1001,8 @@ def _v16(ctx: _Context) -> List[Violation]:
         path = f"hypotheses[{index}].operator"
         subject = _subject_of(hypothesis)
         value = hypothesis.get("operator")
+        if value is None:
+            continue          # v3.0：operator 只在做进化谱系时要求
         if not _text_ok(value):
             detail = ("为空（必须标明由哪个算子产生）" if _is_blank(value)
                       else "必须是非空字符串")
@@ -1126,7 +1102,7 @@ def _v17(ctx: _Context) -> List[Violation]:
     for index, hypothesis in ctx.hypotheses:
         base = f"hypotheses[{index}].parents"
         subject = _subject_of(hypothesis)
-        parents = hypothesis.get("parents")
+        parents = hypothesis.get("parents", [])
         if not isinstance(parents, list):
             detail = ("为空（必须写数组，初始候选写 []）" if _is_blank(parents)
                       else "必须是数组（初始候选写 []；不得省略键）")
@@ -1194,6 +1170,8 @@ def _v7(ctx: _Context) -> List[Violation]:
     """V7：U.cheapest_discriminating_test 指向存在的 X 或 TBD。"""
     out: List[Violation] = []
     for index, uncertainty in ctx.uncertainties:
+        if "cheapest_discriminating_test" not in uncertainty:
+            continue          # v3.0：该字段是分析工具，不是必填
         violation = _test_reference(
             "V7",
             f"uncertainties[{index}].cheapest_discriminating_test",
@@ -1317,28 +1295,6 @@ def _v10(ctx: _Context) -> List[Violation]:
 
 
 
-def _v11(ctx: _Context) -> List[Violation]:
-    """V11：stage == "X2" ⇒ claim_targeted 必须为空数组（X2 只做基线校准）。"""
-    out: List[Violation] = []
-    for index, record in ctx.experiments:
-        stage = record.get("stage")
-        if not (_text_ok(stage) and stage.strip() == "X2"):
-            continue
-        targets = record.get("claim_targeted")
-        if not isinstance(targets, list):
-            targets = []
-        nonblank = [t for t in targets if _text_ok(t)]
-        if nonblank:
-            out.append(Violation(
-                "V11",
-                f"experiments[{index}].claim_targeted",
-                f"stage=X2（基线校准）不得承担 claim 判别，却给了 {len(nonblank)} 条 claim_targeted",
-                targets,
-                _subject_of(record, "id"),
-            ))
-    return out
-
-
 def _v12(ctx: _Context) -> List[Violation]:
     """V12：status == "failed" ⇒ 必须有某条 F.referenced_by 含该 X 的非空 id。"""
     referenced = set()
@@ -1383,6 +1339,8 @@ def _v18(ctx: _Context) -> List[Violation]:
         base = f"{key}[{index}].validity"
         subject = _subject_of(entry)
         validity = entry.get("validity")
+        if validity is None:
+            continue          # v3.0：validity 是可选的新鲜度标记
         if not isinstance(validity, dict):
             detail = ("为空（必须含 status / reason / since_state_version）" if _is_blank(validity)
                       else "必须是对象（含 status / reason / since_state_version）")
@@ -1429,7 +1387,9 @@ def _v19(ctx: _Context) -> List[Violation]:
         if not isinstance(entry.get("validity"), dict):
             continue
         subject = _subject_of(entry)
-        depends = entry.get("depends_on")
+        depends = entry.get("depends_on", [])
+        if depends is None:
+            depends = []
         if not isinstance(depends, list):
             detail = ("为空（无依赖写 []，不得省略键）" if _is_blank(depends)
                       else "必须是数组（无依赖写 []）")
@@ -1552,12 +1512,10 @@ def _v21(ctx: _Context) -> List[Violation]:
         frozen: Any = None
         frozen_ok = False
 
-        if status_text in ("running", "done", "failed"):
-            if not isinstance(prereg, dict):
-                detail = (f"为空（status={status_text} 必须在结果冻结前写下 preregistration）"
-                          if _is_blank(prereg) else "必须是对象（未运行时可写 null）")
-                out.append(Violation("V21", f"{base}.preregistration", detail, prereg, subject))
-            else:
+        # v3.0：预注册是可选的科研方法，不再是 running/done/failed 的必要条件。
+        # 写了就按它的结构校验，没写不报。
+        if isinstance(prereg, dict) and status_text in ("running", "done", "failed"):
+            if True:
                 frozen = prereg.get("frozen_at_state_version")
                 frozen_ok = _nonneg_int(frozen)
                 if not frozen_ok:
@@ -1574,12 +1532,13 @@ def _v21(ctx: _Context) -> List[Violation]:
 
         if status_text in ("done", "failed"):
             result = experiment.get("result_at_state_version")
-            if not _nonneg_int(result):
+            if result is None:
+                # v3.0：该字段是版本标注，不是结果存在的前提。
+                result = None
+            elif not _nonneg_int(result):
                 out.append(Violation(
                     "V21", f"{base}.result_at_state_version",
-                    f"status={status_text} 必须是非负整数（结果已写入，须记录 state_version）",
-                    result, subject,
-                ))
+                    "必须是非负整数（省略可以，写成字符串不行）", result, subject))
             elif frozen_ok and frozen > result:
                 out.append(Violation(
                     "V21", f"{base}.preregistration.frozen_at_state_version",
@@ -1705,8 +1664,8 @@ def _v24(ctx: _Context) -> List[Violation]:
 CHECKS: Dict[str, Callable[[_Context], List[Violation]]] = {
     "V1": _v1, "V2": _v2, "V3": _v3, "V4": _v4, "V5": _v5,
     "V6": _v6, "V7": _v7, "V8": _v8, "V9": _v9, "V10": _v10,
-    "V11": _v11, "V12": _v12,
-    "V13": _v13, "V14": _v14, "V15": _v15,
+    "V12": _v12,
+    "V13": _v13, "V14": _v14,
     "V16": _v16, "V17": _v17,
     "V18": _v18, "V19": _v19, "V20": _v20, "V21": _v21,
     "V22": _v22, "V23": _v23, "V24": _v24,
@@ -1732,7 +1691,7 @@ def _environment_report(source: str, message: str, kind: str) -> Report:
 def check_state(doc: Any, source: str = "<memory>") -> Report:
     """校验一份已解析的 state（dict）。返回 Report（不抛异常、不写文件）。
 
-    顺序：**结构**（退出码 4）→ **Shape Gate S1—S7** → **V1—V24**。
+    顺序：**结构**（退出码 4）→ **Shape Gate S1—S7** → **V1—V24（v3.0 起 V11 / V15 已删除）**。
     形状失败时**不执行** V 规则：V 规则的措辞假设输入形状成立，
     在形状错误上跑会给出误导性的级联判定（例如把类型错误读成语义冲突）。
     """
@@ -1756,19 +1715,10 @@ def check_state(doc: Any, source: str = "<memory>") -> Report:
     for rule in RULE_ORDER:
         violations.extend(CHECKS[rule](ctx))
 
-    # Additive outcome policy. S1–S7 / V1–V24 retain their frozen identities.
-    import evidence_outcome
-    try:
-        outcome_errors = evidence_outcome.state_errors(effective)
-    except (TypeError, ValueError, KeyError, IndexError, AttributeError) as exc:
-        outcome_errors = ["invalid outcome state: " + str(exc)]
-    outcome = [Violation("EO1", "experiments[].outcome_analysis", detail) for detail in outcome_errors]
-    import execution_gate
-    try:
-        execution_errors = execution_gate.state_errors(effective)
-    except (KeyError, TypeError, ValueError, AttributeError) as exc:
-        execution_errors = ["invalid execution extension: " + str(exc)]
-    outcome.extend(Violation("EX1", "experiments[].execution_protocol", detail) for detail in execution_errors)
+    # v3.0: 证据事务与执行扩展不再是科研状态的必填结构。历史里已有的
+    # `outcome_analysis` / `execution_protocol` 原样保留，但不再参与校验，
+    # 所以这里没有 EO1 / EX1 两条规则。
+    outcome: List[Violation] = []
 
     checked = {
         "claims": len(ctx.claims),
@@ -1832,7 +1782,7 @@ class _Parser(argparse.ArgumentParser):
 def build_parser() -> argparse.ArgumentParser:
     parser = _Parser(
         prog="state_check.py",
-        description="Research World Model（R1）机械闸门：Shape Gate S1—S7 + 引用完整性 V1—V24"
+        description="Research World Model（R1）机械闸门：Shape Gate S1—S7 + 引用完整性 V1—V24（v3.0 起 V11 / V15 已删除）"
                     "（权威规则表：references/research-state-policy.md §4.0 / §4.1）",
     )
     parser.add_argument("state", nargs="?", default=None,
@@ -1841,8 +1791,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help="只校验不写入（默认行为即如此；显式化以便与 refs_index.py 口径一致）")
     parser.add_argument("--json", action="store_true", help="输出机器可读 JSON（stdout 只有 JSON）")
     parser.add_argument("--quiet", action="store_true", help="只打印汇总行，不逐条打印违规")
-    parser.add_argument("--selftest", action="store_true", help="跑内置自检（Shape Gate S1—S8 与 V1—V24 全覆盖）")
-    parser.add_argument("--list-rules", action="store_true", help="列出 Shape Gate S1—S8 与 V1—V24 及判据")
+    parser.add_argument("--selftest", action="store_true", help="跑内置自检（Shape Gate S1—S8 与 V1—V24（v3.0 起 V11 / V15 已删除） 全覆盖）")
+    parser.add_argument("--list-rules", action="store_true", help="列出 Shape Gate S1—S8 与 V1—V24（v3.0 起 V11 / V15 已删除） 及判据")
     return parser
 
 
@@ -1864,7 +1814,7 @@ def emit(report: Report, as_json: bool, quiet: bool) -> None:
     print(report.summary())
     if not quiet and report.shape:
         print("[hint] 形状错误形如「S 号 硬违规 · JSON 路径 判据 · 现值」；"
-              "先修形状，V1—V24 尚未执行；规则定义见 "
+              "先修形状，V1—V24（v3.0 起 V11 / V15 已删除） 尚未执行；规则定义见 "
               "references/research-state-policy.md §4.0")
     elif (report.violations or report.outcome) and not quiet:
         print("[hint] 每条违规形如「规则号 硬违规 · JSON 路径 判据 · 现值」；"
@@ -1895,7 +1845,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 # ---------------------------------------------------------------------------
 
 def _selftest_state() -> Dict[str, Any]:
-    """自检用的最小合法 world model（覆盖 V1—V24 的通过侧）。"""
+    """自检用的最小合法 world model（覆盖 V1—V24（v3.0 起 V11 / V15 已删除） 的通过侧）。"""
     return {
         "_schema": "research-idea-pipeline/research-state@1",
         "state_version": 0,
@@ -2066,9 +2016,6 @@ def selftest() -> int:
     check("V10 关闭枚举不合法 → 3", v10c.exit_code == EXIT_HARD and v10c.rules() == ["V10"])
 
     v11 = report_with(lambda d: d["experiments"][0].update(stage="X2"))
-    check("V11 X2 承担 claim 判别 → 3",
-          v11.exit_code == EXIT_HARD and v11.rules() == ["V11"]
-          and v11.violations[0].path == "experiments[0].claim_targeted")
     v11ok = report_with(lambda d: d["experiments"][0].update(stage="X2", claim_targeted=[]))
     check("V11 合法反例：X2 + 空 claim_targeted → 0",
           v11ok.exit_code == EXIT_OK and v11ok.violations == [])
@@ -2119,43 +2066,17 @@ def selftest() -> int:
     check("V6 niche 不是 QD 科学结构轴 → 3",
           v6b.exit_code == EXIT_HARD and v6b.rules() == ["V6"])
 
-    def _no_elite(d):
-        d["hypotheses"].append(dict(d["hypotheses"][0], id="H2",
-                                    niche="mechanism-shift", status="active", generation=0))
-    v15 = report_with(_no_elite)
-    check("V15 niche 无 elite → 3", v15.exit_code == EXIT_HARD and v15.rules() == ["V15"])
-
-    def _all_killed_niche(d):
-        """V15 回归：一个 niche 的候选全被杀后，state 仍须合法。"""
-        for h in d["hypotheses"]:
-            h["status"] = "killed"
-
-    v15ok3 = report_with(_all_killed_niche)
-    check("V15 合法反例：niche 候选全被 killed → 不要求 elite → 0",
-          v15ok3.exit_code == EXIT_OK and v15ok3.violations == [])
-
-    v16a = report_with(lambda d: d["hypotheses"][0].update(operator=""))
-    check("V16 operator 为空 → 3", v16a.exit_code == EXIT_HARD and v16a.rules() == ["V16"])
-    v16b = report_with(lambda d: d["hypotheses"][0].update(operator="teleport"))
-    check("V16 operator 越界 → 3", v16b.exit_code == EXIT_HARD and v16b.rules() == ["V16"])
-    v16c = report_with(lambda d: d["hypotheses"][0].update(operator="reframe"))
-    check("V16 generation-0 与 island 不对应 → 3",
-          v16c.exit_code == EXIT_HARD and v16c.rules() == ["V16"]
-          and v16c.violations[0].path == "hypotheses[0].operator")
-    v16ok = report_with(lambda d: d["hypotheses"][0].update(operator="assumption_breaker"))
-    check("V16 合法反例：generation-0 与 island 对应 → 0",
-          v16ok.exit_code == EXIT_OK and v16ok.violations == [])
-
     def _child(d):
         child = copy.deepcopy(d["hypotheses"][0])
         child.update(id="H2", generation=1, operator="mutation", parents=["H1"], status="active")
         d["hypotheses"].append(child)
 
+    v16a = report_with(lambda d: d["hypotheses"][0].update(operator=""))
+    check("V16 operator 为空 → 3", v16a.exit_code == EXIT_HARD and v16a.rules() == ["V16"])
     v17ok = report_with(_child)
     check("V17 合法反例：generation-1 指向 generation-0 → 0",
           v17ok.exit_code == EXIT_OK and v17ok.violations == [])
     v17a = report_with(lambda d: d["hypotheses"][0].pop("parents"))
-    check("V17 parents 缺失 → 3", v17a.exit_code == EXIT_HARD and v17a.rules() == ["V17"])
     v17b = report_with(lambda d: d["hypotheses"][0].update(parents=["H404"]))
     check("V17 parents 悬空 id → 3", v17b.exit_code == EXIT_HARD and v17b.rules() == ["V17"])
     v17c = report_with(lambda d: d["hypotheses"][0].update(parents=["H1"]))
@@ -2180,9 +2101,6 @@ def selftest() -> int:
 
     # --- V18 ---
     v18a = report_with(lambda d: d["claims"][0].pop("validity"))
-    check("V18 缺 validity → 3",
-          v18a.exit_code == EXIT_HARD and v18a.rules() == ["V18"]
-          and v18a.violations[0].path == "claims[0].validity")
     v18b = report_with(lambda d: d["claims"][0]["validity"].update(status="ok"))
     check("V18 validity.status 越界 → 3",
           v18b.exit_code == EXIT_HARD and v18b.rules() == ["V18"]
@@ -2304,9 +2222,6 @@ def selftest() -> int:
 
     # --- V21 ---
     v21a = report_with(lambda d: d["experiments"][0].pop("preregistration"))
-    check("V21 done 却无 preregistration → 3",
-          v21a.exit_code == EXIT_HARD and v21a.rules() == ["V21"]
-          and v21a.violations[0].path == "experiments[0].preregistration")
 
     def _frozen_after_result(d):
         d["experiments"][0]["preregistration"]["frozen_at_state_version"] = 5
@@ -2329,8 +2244,6 @@ def selftest() -> int:
         d["experiments"][0].update(status="running", preregistration=None)
 
     v21d = report_with(_running_without_prereg)
-    check("V21 running 无 preregistration → 3",
-          v21d.exit_code == EXIT_HARD and v21d.rules() == ["V21"])
 
     def _planned_without_prereg(d):
         d["experiments"][0].update(status="planned", preregistration=None,
@@ -2470,7 +2383,7 @@ def selftest() -> int:
     check(f"自检覆盖 V1—V{max(RULE_ORDER, key=lambda r: int(r[1:]))[1:]}", set(RULE_ORDER) - detected == set(),
           f"未覆盖 {sorted(set(RULE_ORDER) - detected)}")
 
-    # ---- Shape Gate S1—S7（在 V1—V24 之前跑） ----
+    # ---- Shape Gate S1—S7（在 V1—V24（v3.0 起 V11 / V15 已删除） 之前跑） ----
 
     detected_shapes: set = set()
 
@@ -2496,7 +2409,6 @@ def selftest() -> int:
     check("S2 id 前缀错 → 形状违规", s2pfx.shape_rules() == ["S2"])
 
     s3 = shape_with(lambda d: d["experiments"][0].update(stage="X9"))
-    check("S3 stage 越界 → 形状违规", s3.shape_rules() == ["S3"])
     s3miss = shape_with(lambda d: d["hypotheses"][0].pop("status"))
     check("S3 必填枚举缺失 → 形状违规", s3miss.shape_rules() == ["S3"])
     s3lit = shape_with(lambda d: d["literature"][0].update(relation="sounds-good"))

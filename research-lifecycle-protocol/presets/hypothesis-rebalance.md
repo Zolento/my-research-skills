@@ -6,7 +6,7 @@
 |---|---|
 | preset id | `hypothesis-rebalance` |
 | 顶层入口 | `explore` |
-| 执行授权 | `portfolio`（权限层 `strategy`）|
+| 执行方式 | 直接运行（无需授权）|
 | registry trigger | `manual_or_scheduled` |
 | 分组 / 优先级 | `evolution` / 85（越小越优先）|
 | 协议来源 | 提供版 `presets/hypothesis-rebalance.md` 正文 + 本仓库 9 节契约 |
@@ -17,7 +17,7 @@
 
 - 中文意图：度量候选在同构轴上的集中度，并按既有算子/岛屿菜单再平衡；不新增候选家族分类
 - English intent: measure portfolio concentration on existing structural axes and rebalance menus
-- 入口 `explore`；授权 `portfolio`；共同约束见 [shared-contract.md](../shared-contract.md)。
+- 入口 `explore`；执行无需授权；共同约束见 [shared-contract.md](../shared-contract.md)。
 
 ## 2. 触发条件
 
@@ -25,7 +25,7 @@
   - 单一岛屿/算子占比过高
   - 结构签名过于集中
   - 探索下限未被满足
-- 自动触发（`recover`，需先过防重入守卫）：信号 `portfolio_convergence`；前提：concentration_above_threshold；冷却 2 轮；每指纹上限 2 次。
+- 自动触发（`recover`，需先过防重入守卫）：信号 `portfolio_convergence`；前提：concentration_above_threshold。同一失败可以自由重试；只有反复失败且无新信息时才建议换方法。
 - registry 声明：`manual_or_scheduled`；自然语言示例：「所有 idea 都一样」、「重新平衡假设组合」、「rebalance hypothesis portfolio」
 - 不触发的情形：显式否定、意图歧义、只陈述问题而无执行请求（先只读诊断并要求确认）。
 
@@ -43,7 +43,7 @@
   - 删除既有候选
   - 永久封禁岛屿/算子
   - 绕过 V13/V15/V16
-- 共同硬边界见 `shared-contract.md`：canonical state 是唯一科学事实、只读请求不得触发执行、工程故障不得写成否证、AALG/PEIG/容量与公平对照优先于 Preset、不得自行授权 GPU 或发布。
+- 共同硬边界见 `shared-contract.md`：canonical state 是唯一科学事实、只读请求不得触发执行、工程故障不得写成否证、容量与公平对照优先于 Preset；执行不需要授权，对外发布仍需用户同意。
 
 ## 5. 复用的阶段、脚本与检查器
 
@@ -61,7 +61,7 @@
 1. 从当前 QD archive、结构签名、机制模型、否证约束中识别重复组合；比较不同 niche 的贡献和证据覆盖。
 2. 明确哪些假设是同义变体、哪些在不同观察或干预下给出实质不同的预测；不凭词面多样性判定创新。
 3. 调用现有 P1—P6 及 R4/R6 的隔离种群规则，允许反转占优假设并保留少量高风险高发现潜力方向。
-4. 结合预算、证据等级与研究锚点提出 retain / pause / explore；淘汰不得跨越有效否证作用域，也不得自动改主锚点。
+4. 结合算力成本、证据等级与研究锚点提出 retain / pause / explore；淘汰不得跨越有效否证作用域，也不得自动改主锚点。
 5. 与合法调度器衔接，输出具体候选和将改变的下一次动作；无派遣接口时只报告建议。
 
 **在本仓库中实际执行的命令：**
@@ -103,5 +103,5 @@
 
 - 机器可读停止条件：
   - 已满足多样性下限（NO_CHANGE）
-- 失败处理：无法继续时 `HOLD`（退出码 4）并说明 `hold_reason`；不重复检查、不放宽门禁。
-- 恢复条件：状态变化后可再次尝试；同一指纹超过上限即交人裁决。
+- 失败处理：无法继续时 `HOLD`（退出码 4）并说明 `hold_reason`；不重复检查、不放宽科学判据。
+- 恢复条件：状态变化后可再次尝试；同一失败连续多次没有新信息时，建议重新设计而不是继续重试

@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import re
 import sys
 import tempfile
 import unittest
@@ -39,20 +40,29 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 #: v2.2.0 的 L0 回归上限。改动这个数字必须同时改 docs/context-benchmark.md。
 L0_BUDGET_BYTES = 40_000
 
-#: L0 必须常驻的硬约束（与 release_check 同一份口径）。
+#: L0 必须常驻的硬约束（v3.0 重写了 L0：这里钉的是新 L0 的八条科研原则、
+#: 「什么能拦 / 什么不能拦」的边界、以及数据完整性底线，而不是旧版的流程标记）。
+#: 比对时去掉空白，因为 SKILL.md 会按行宽换行，短语可能被切开。
 L0_MARKERS = (
-    "唯一科学事实源",
-    "禁止重新 Bootstrap",
-    "用户授权不可由 Agent 自行升级",
-    "禁止用 mask split 损失",
-    "执行门禁",
-    "不得把「路线终止」等同于「科学真理被否定」",
-    "相关性不得写成因果性",
-    "子 Agent 不得绕过已有状态写入权限",
-    "冻结",
-    "没读规则",
-    "只有用户能授权",
+    "不得编造实验、运行记录、指标、文献、证明、历史结果或结论",      # §1.1 真实性
+    "发现明确错误就修",                                             # §1.2 科学正确性
+    "每个实验有稳定编号",                                           # §1.3 可追溯性
+    "不生成额外认证材料",                                           # §1.4 可复现性
+    "不隐藏失败、负结果与不利观测",                                 # §1.5 结果完整性
+    "不把相关性写成因果性",                                         # §1.6 结论边界
+    "只有换目标、删除重要资产、对外发布、超出授权才需要用户决定",    # §1.7 目标一致
+    "不得因缺少与实验正确性无关的内部记录",                         # §1.8 执行优先
+    "真实的科研错误、数据泄漏、评估不公仍然必须拦住",               # 真错误必须拦住
+    "输出路径会覆盖别的实验或原始结果",                             # §3.1 可以拦
+    "缺 receipt、缺 scheduler、缺 EIG、缺预注册",                   # §3.1 不能拦
+    "结果不得互相覆盖",                                             # §5 XID / run 纪律
+    "不检查实验等级、预注册、收据、事务或阶段权限",                 # §6.2 校验边界
+    "恢复已删除的审批链",                                           # §9 反回潮
 )
+
+
+def _nows(text: str) -> str:
+    return re.sub(r"\s+", "", text)
 
 
 class TestL0Contract(unittest.TestCase):
@@ -73,7 +83,8 @@ class TestL0Contract(unittest.TestCase):
                         "L0 精简幅度不足 75%，本轮目标没有达成")
 
     def test_every_hard_constraint_is_still_loaded(self) -> None:
-        missing = [marker for marker in L0_MARKERS if marker not in self.skill]
+        skill = _nows(self.skill)
+        missing = [marker for marker in L0_MARKERS if _nows(marker) not in skill]
         self.assertEqual(missing, [], "L0 丢失了硬约束（精简不等于删规则）")
 
     def test_frontmatter_still_allows_skill_discovery(self) -> None:
@@ -87,9 +98,19 @@ class TestL0Contract(unittest.TestCase):
                          r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
     def test_anchors_cited_elsewhere_still_exist(self) -> None:
-        """`AGENTS.md` §23.1 与多个 reference 引用了固定小节号，不得静默消失。"""
-        for anchor in ("### 0.1", "### 0.2", "### 1.6", "### 1.7", "#### 3.1.0"):
+        """外部正式文档引用的小节号不得静默消失（v3.0 重排了 L0 章节号）。
+
+        v3.0 的 L0 是重写的，`references/*.md` 里残留的 §0.1 / §1.6 等旧编号属于待迁移
+        内容（那些规则已移入 project-layout / evidence-policy / venue-standards 等）。
+        今天仍被外部文档引用、且必须由 L0 承载的锚点是下面三个；另外钉住 L0 自己的
+        小节号不重复，否则引用会指向歧义标题。
+        """
+        for anchor in ("### 2.2 按需加载", "### 3.1 什么能拦，什么不能拦",
+                       "### 6.3 项目布局"):
             self.assertIn(anchor, self.skill, f"L0 丢失被外部引用的锚点 {anchor}")
+        headings = re.findall(r"^#{2,4} (\d+(?:\.\d+)*)", self.skill, re.M)
+        self.assertTrue(headings, "L0 读不到小节号")
+        self.assertEqual(len(headings), len(set(headings)), "L0 小节号重复")
 
     def test_l0_does_not_regrow_the_copied_read_write_table(self) -> None:
         """读写契约只有 policy §5 一个权威；回到 L0 就又是两个漂移源。"""
@@ -559,10 +580,13 @@ class TestRouterConsumesThePlan(unittest.TestCase):
     def test_real_entry_carries_an_executed_plan(self) -> None:
         import preset_router as pr
         payload, _, code = pr.run_preset("research-recovery", self.state_path)
-        self.assertEqual(code, pr.EXIT_OK)
+        # 本用例钉的是五环里的 Runtime Entry → Consumer：真实入口必须产出并执行计划。
+        # handler 自己的结局（OK / HOLD / BLOCKED）由科研语境决定，不在这里替它判定。
+        self.assertNotEqual(code, pr.EXIT_ERROR, "真实入口没有跑起来")
         plan = payload.get("context_plan")
         self.assertIsNotNone(plan, "run_preset 没有消费上下文计划")
         self.assertEqual(plan["status"], "PASS")
+        self.assertTrue(plan["advisory"], "v3.0 的上下文计划是 advisory")
         self.assertTrue(plan["plan_digest"])
         self.assertTrue(plan["loaded"], "计划没有被执行（loaded 为空）")
         self.assertIn("SKILL.md", plan["loaded"])
@@ -578,8 +602,14 @@ class TestRouterConsumesThePlan(unittest.TestCase):
         self.assertTrue(sectioned, "真实入口没有走章节级加载")
         self.assertLessEqual(len(sectioned), 4)
 
-    def test_incomplete_context_blocks_the_handler(self) -> None:
-        """Decision Effect：计划说不能继续时，处理器不得运行。"""
+    def test_incomplete_context_is_advisory_not_a_gate(self) -> None:
+        """v3.0 删除了「上下文不完整 ⇒ HOLD」。
+
+        Decision Effect 仍在：缺口进 `context_plan.blocked_missing` 与 `PR12` 诊断，
+        但处理器必须照常运行 —— 缺内部材料不再是否决一个科研步骤的理由（见 SKILL §3.1
+        「不能拦」清单）。旧行为（HOLD + `context_incomplete` + 不执行 handler）即
+        receipt / 门禁式流程，已被 v3.0 删除。
+        """
         import preset_router as pr
         import context_planner as cplan
         ran: list = []
@@ -606,11 +636,17 @@ class TestRouterConsumesThePlan(unittest.TestCase):
             pr.HANDLERS["research-recovery"] = original_handler
             cplan.execute = original_execute
 
-        self.assertEqual(ran, [], "上下文不完整时处理器仍然执行了")
-        self.assertEqual(payload["status"], "HOLD")
-        self.assertEqual(payload["hold_reason"], "context_incomplete")
-        self.assertEqual(code, pr.EXIT_ENV)
-        self.assertTrue(any(item["rule"] == "PR12" for item in payload["diagnostics"]))
+        self.assertEqual(ran, [True], "v3.0：上下文缺口不得再阻断处理器")
+        self.assertNotEqual(payload["status"], "HOLD", "上下文缺口不得产生 HOLD")
+        self.assertNotEqual(payload.get("hold_reason"), "context_incomplete")
+        plan = payload["context_plan"]
+        self.assertTrue(plan["advisory"], "计划必须被标记为 advisory")
+        self.assertEqual(plan["status"], "ADVISORY")
+        self.assertTrue(plan["blocked_missing"], "缺口必须仍然被报告")
+        advisory = [item for item in payload["diagnostics"] if item["rule"] == "PR12"]
+        self.assertTrue(advisory, "缺口必须留下可诊断的 PR12 记录")
+        self.assertIn("advisory", advisory[0]["detail"])
+        self.assertIn("未阻断", advisory[0]["detail"])
 
     def test_authorisation_is_never_upgraded(self) -> None:
         import preset_router as pr

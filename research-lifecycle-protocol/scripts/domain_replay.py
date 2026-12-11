@@ -172,14 +172,21 @@ def run_pack(pack: Dict[str, Any]) -> Dict[str, Any]:
             verdict["ok"] = False
             verdict["detail"] = f"分类 {behaviour} 不在预期集合 {sorted(allowed)} 内"
     elif probe.get("kind") == "method_candidate":
-        problems = mms.candidate_errors(probe.get("candidate"), state=state)
+        all_problems = mms.candidate_errors(probe.get("candidate"), state=state,
+                                            route_dir=pack.get("route_dir"))
+        # MM3b-review is advisory: a scope-relationship note must never fail a probe.
+        problems = mms.hard_errors(all_problems)
+        advisories = mms.advisory_notes(all_problems)
         duplicate = mms.duplicate_candidate_errors(probe.get("candidate") or {},
                                                    pathlib.Path(pack.get(
                                                        "route_dir", ".")))
         verdict["behaviour"] = "METHOD_CANDIDATE"
         verdict["ok"] = not problems and not duplicate
-        verdict["detail"] = ("候选通过 MMS 契约" if verdict["ok"]
-                             else "；".join((problems + duplicate)[:3]))
+        detail = ("候选通过 MMS 契约" if verdict["ok"]
+                  else "；".join((problems + duplicate)[:3]))
+        if advisories:
+            detail += "；advisory：" + "；".join(advisories[:2])
+        verdict["detail"] = detail
         if problems and forbidden:
             verdict["used_forbidden_fallbacks"] = [
                 token for token in forbidden

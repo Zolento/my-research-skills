@@ -38,13 +38,8 @@ def profile_config() -> dict:
                               "mask_sharing_allowed": True}},
                 "acs": {"usage": "frozen_protocol"}},
         "model_selection": {"protocol": "omega_val_only", "uses_gt": False},
-        "frozen": {"components": ["backbone"], "forbidden_changes": []},
         "metrics": {"primary": {"name": "nmse_global", "threshold": 0.02,
-                                "direction": "lower_is_better",
-                                "preregistration_ref": "X1",
-                                "frozen_before_results": True,
-                                "frozen_at_state_version": 0}},
-        "resources": {"gpu_hours_budget": 12},
+                                "direction": "lower_is_better"}},
     }
 
 
@@ -80,19 +75,17 @@ class Harness:
         self.route.mkdir(parents=True, exist_ok=True)
         self.state_path = self.route / "research-state.json"
         self.state = self._state()
+        # No preregistration/stage/receipt/EIG/budget: the domain review must not need
+        # any of them.
         self.state["experiments"] = [
-            {"id": "X1", "status": "planned", "parent": None, "stage": "X2",
-             "claim_targeted": [], "hypothesis_targeted": [], "alternative_targeted": [],
+            {"id": "X1", "status": "planned", "claim_targeted": [],
+             "hypothesis_targeted": [], "alternative_targeted": [],
              "depends_on": [], "known_flaws": [],
-             "validity": {"status": "valid", "reason": "冻结计划",
-                          "since_state_version": 6},
-             "preregistration": {"frozen_at_state_version": 6}}]
+             "validity": {"status": "valid", "reason": "计划中",
+                          "since_state_version": 6}}]
         self.write_state()
         if with_profile:
             self.declare()
-            # R8 binding: the declared frozen thresholds are bound into the prereg
-            self.state = dp.bind_metric_contract(profile_config(), self.state)
-            self.write_state()
 
     @staticmethod
     def _state() -> dict:
@@ -153,6 +146,17 @@ class TestI2MIntegration(unittest.TestCase):
                                              self.harness.route)
         self.assertIsNotNone(review)
         self.assertFalse(review["blocking"], review["errors"])
+
+    def test_a_scientifically_valid_candidate_needs_no_process_artifact(self):
+        """No preregistration, receipt, EIG, budget or stage: the review still passes."""
+        candidate = complete_candidate()
+        candidate.pop("anchor_alignment")       # anchor alignment is no longer required
+        review = i2m.domain_candidate_review(self.harness.state, [candidate],
+                                             self.harness.route)
+        self.assertIsNotNone(review)
+        self.assertFalse(review["blocking"], review["errors"])
+        self.assertEqual(self.harness.state["experiments"][0].get("preregistration"),
+                         None)
 
     def test_t18_a_damaged_tag_log_blocks_the_i2m_path(self):
         """T18：TAG 日志损坏 → I2M 路径显式错误，不得按空历史继续。"""

@@ -27,7 +27,6 @@ import unittest
 
 import cognition as cg
 import legacy_handoff as lh
-import operational_reconcile as op
 import rlp_paths as rlp
 import state_check as sc
 
@@ -258,21 +257,16 @@ class TestLegacyReadonlyCompat(unittest.TestCase):
             self.assertIn(proc.returncode, (0, 3), proc.stdout + proc.stderr)
             self.assertEqual(state.read_bytes(), before)
 
-    def test_operational_reconcile_finds_the_project_root_behind_any_route(self):
+    def test_a_legacy_only_project_is_not_blocked_by_migration(self):
+        """v3.0：旧根继续可读写；不要求先迁移才能跑实验。"""
         with tempfile.TemporaryDirectory() as temp:
             project = pathlib.Path(temp)
             route = project / rlp.LEGACY_STORAGE_ROOT / "routes" / "A"
             write_state(route)
-            self.assertEqual(op._project_root(route), project.resolve())
-
-    def test_the_reconciler_gates_a_legacy_only_project(self):
-        """正式运行入口在旧根项目上必须给出迁移需求，而不是继续写旧根。"""
-        with tempfile.TemporaryDirectory() as temp:
-            project = pathlib.Path(temp)
-            route = project / rlp.LEGACY_STORAGE_ROOT / "routes" / "A"
-            write_state(route)
-            with self.assertRaises(rlp.MigrationRequired):
-                op.reconcile(route / STATE_NAME)
+            proc = run("experiment_run.py", "new", "--project", str(project),
+                       "--route", "A", "--title", "legacy", "--json")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertFalse((project / rlp.STORAGE_ROOT).exists())
 
     def test_the_state_ruleset_is_unchanged_by_the_rename(self):
         report = sc.check_state(lh._legacy_state())

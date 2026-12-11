@@ -103,7 +103,7 @@ against anything else, so a high "value" can never buy off an active stop rule.
    only be justified by the decision it resolves.
 7. **Independent exploration is never globally blocked.** Ordinary unknowns, unverified
    mechanisms and the mere existence of candidates are not blockers
-   ([scheduler-policy.md](scheduler-policy.md) §3.1).
+   ([phase-r9-r11-experiment-loop.md](phase-r9-r11-experiment-loop.md) §3.1).
 
 ### `P4` context isolation (`SV6`)
 

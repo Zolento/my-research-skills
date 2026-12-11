@@ -246,11 +246,11 @@ SCENARIOS: Tuple[Dict[str, Any], ...] = (
         "baseline_reads": (
             "shared-contract.md",
             "presets/research-recovery.md",
-            "references/scheduler-policy.md",
+            "references/phase-r9-r11-experiment-loop.md",
         ),
         "baseline_rationale": (
             "shared-contract.md 规定每次加载 Preset 前先读它与选中的单个 Preset；"
-            "research-recovery 是 resume 的登记预设；scheduler-policy.md 是下一步动作的权威。"
+            "research-recovery 是 resume 的登记预设；下一步动作的判据在 phase-r9-r11。"
             "SKILL.md §1.8 另要求读 cognitive-memory-policy 的相关规则。"
         ),
         "hard_constraints": (
@@ -370,13 +370,13 @@ SCENARIOS: Tuple[Dict[str, Any], ...] = (
         "baseline_reads": (
             "shared-contract.md",
             "references/phase-r8-evidence-contract.md",
-            "references/evidence-outcome-contract.md",
-            "references/execution-identifiability.md",
+            "references/evidence-policy.md",
+            "references/phase-r9-r11-experiment-loop.md",
         ),
         "baseline_rationale": (
             "§0 的 R8 链接指向 phase-r8-evidence-contract.md；§4 的 R0/R1 段要求"
-            "按 evidence-outcome-contract 冻结 contract.outcome_policy；"
-            "execution-identifiability 在 SKILL.md 的 execution gate 段被要求「先读」。"
+            "按 evidence-policy 写清 claim↔观测的对应关系；"
+            "执行流程与运行记录要求见 phase-r9-r11（v3.0 已无执行门禁）。"
         ),
         "hard_constraints": (
             "预注册必须事前冻结，事后不得改判据", "claim 状态只做证据驱动的单向升级",
@@ -394,14 +394,12 @@ SCENARIOS: Tuple[Dict[str, Any], ...] = (
         "domain": None,
         "baseline_reads": (
             "shared-contract.md",
-            "references/evidence-outcome-analysis.md",
-            "references/evidence-outcome-contract.md",
+            "references/evidence-policy.md",
             "references/evidence-policy.md",
             "references/phase-r9-r11-experiment-loop.md",
         ),
         "baseline_rationale": (
-            "§0 的 R9/R10/R11 链接指向 phase-r9-r11；R9.O 的权威是 evidence-outcome-analysis；"
-            "outcome 冻结在 evidence-outcome-contract；措辞等级在 evidence-policy。"
+            "§0 的 R9/R10/R11 链接指向 phase-r9-r11；证据等级与措辞要求见 evidence-policy。"
         ),
         "hard_constraints": (
             "运行失败不等于机制被否证", "未冻结的预测不得追认",

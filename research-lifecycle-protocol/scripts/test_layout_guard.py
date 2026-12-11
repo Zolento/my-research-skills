@@ -18,7 +18,7 @@ fixture 钉住**，否则「已实现」仍然是自述。
 2. 拒绝侧：R 阶段目录、路线内 src、docs 子目录、跨路线 ID、未登记 XID、根级散文件、
    受保护入口（dataset/store/旧控制根）、绝对路径与 `..`。
 3. 登记来源：registry 两种真实形状（`name: "A"` 与 `name` 是标题、`path` 带斜杠）、
-   预注册 / manifest / canonical state 三处 XID 登记。
+   v3.0 的 XID 身份来源（实验/结果目录或 canonical state；不再要求预注册 / manifest）。
 4. 例外策略：窄模式允许一层、不覆盖更深路径；`**/*.md` 这类宽模式必须被拒绝（退出码 4）。
 5. 审计：DI-1 / DI-3 / DI-4 / DI-8 / ROOT-3 / AGENTS-1 各至少一个 fixture；block 与
    warn 分级；`--json` 可解析；有 block 时退出码 3。
@@ -39,7 +39,7 @@ import rlp_paths as rlp
 
 
 class GuardCase(unittest.TestCase):
-    """每个用例一个临时「项目」，含一条已注册路线与一个已预注册实验。"""
+    """每个用例一个临时「项目」，含一条已注册路线与一个已登记的 XID 目录。"""
 
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
@@ -50,9 +50,9 @@ class GuardCase(unittest.TestCase):
         (self.root / "routes/A/INDEX.md").write_text("# A", encoding="utf-8")
         self.control = self.root / rlp.STORAGE_ROOT
         (self.control / "project").mkdir(parents=True)
-        prereg = self.control / "routes/A/experiments/X021"
-        prereg.mkdir(parents=True)
-        (prereg / "preregistration.json").write_text("{}", encoding="utf-8")
+        (self.control / "routes/A").mkdir(parents=True)
+        # v3.0：实验身份由目录本身建立，不写 preregistration.json。
+        (self.root / "experiments/A/X021-trial").mkdir(parents=True)
         (self.root / "docs/refs").mkdir(parents=True)
 
     def tearDown(self) -> None:
@@ -202,17 +202,18 @@ class RegistryTests(GuardCase):
         self.assertEqual(routes, {"A"})
         self.assertIn("routes", source)
 
-    def test_xid_registration_sources(self) -> None:
+    def test_xid_registration_sources_are_directory_or_state(self) -> None:
+        """v3.0：实验目录即可登记；manifest / 预注册不再是身份来源。"""
         ok, source = guard.xid_registered(self.root, self.control, "A", "X021")
         self.assertTrue(ok)
-        self.assertEqual(source, "preregistration")
+        self.assertEqual(source, "directory")
 
-        manifest = self.root / "experiments/A/X022-slug"
-        manifest.mkdir(parents=True)
-        (manifest / "manifest.json").write_text("{}", encoding="utf-8")
+        # 目录里没有任何 manifest / preregistration，仍必须被识别。
+        bare = self.root / "experiments/A/X022-slug"
+        bare.mkdir(parents=True)
         ok, source = guard.xid_registered(self.root, self.control, "A", "X022")
         self.assertTrue(ok)
-        self.assertEqual(source, "manifest")
+        self.assertEqual(source, "directory")
 
         state = self.control / "routes/A/research-state.json"
         state.write_text(json.dumps({"experiments": [{"id": "X023"}]}), encoding="utf-8")

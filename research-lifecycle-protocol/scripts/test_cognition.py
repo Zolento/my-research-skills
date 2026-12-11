@@ -29,6 +29,7 @@ import tempfile
 import unittest
 
 import cognition as cg
+import records as rc
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "scripts" / "cognition.py"
@@ -200,7 +201,13 @@ def quiet(callable_, *args, **kwargs):
 class TestBackwardCompatibility(unittest.TestCase):
     ROOT = ROOT
 
-    def test_shipped_template_state_builds_with_zero_diagnostics(self):
+    def test_shipped_template_state_builds_with_only_preregistration_warnings(self):
+        """v3.0：预注册是可选的，模板不再带 preregistration。
+
+        模板里那条示意性竞争因此没有冻结预测，投影会报 `CM10`。`CM10` 是**警告**
+        （见 cognition.WARNING_RULES），不是硬违规：模板仍必须 build/check 通过，
+        但测试不能再假装「零诊断」。真正的科学检查是「没有硬诊断」，而不是「看不见警告」。
+        """
         with tempfile.TemporaryDirectory() as temp:
             root = pathlib.Path(temp)
             state_path = root / cg.STATE_NAME
@@ -209,7 +216,11 @@ class TestBackwardCompatibility(unittest.TestCase):
             self.assertEqual(quiet(cg.op_build, state_path, cognition_dir), cg.EXIT_OK)
             self.assertEqual(quiet(cg.op_check, state_path, cognition_dir), cg.EXIT_OK)
             index = json.loads((cognition_dir / cg.INDEX_NAME).read_text(encoding="utf-8"))
-            self.assertEqual(index["diagnostics"], [])
+            hard = [d for d in index["diagnostics"] if d["rule"] not in cg.WARNING_RULES]
+            self.assertEqual(hard, [], "模板必须没有硬诊断")
+            # 缺预注册只允许是警告；这是 v3.0「预注册可选」的直接后果。
+            self.assertEqual({d["rule"] for d in index["diagnostics"]}, {"CM10"})
+            self.assertTrue(any("没有预注册" in d["detail"] for d in index["diagnostics"]))
             # A project with no revision log still projects its canonical claims and
             # candidates. Everything reconstructed this way must be marked retrospective.
             self.assertTrue(index["mechanisms"], "a legacy state projects no mechanism at all")
@@ -222,7 +233,9 @@ class TestBackwardCompatibility(unittest.TestCase):
     def test_state_without_a_cognition_directory_is_readable(self):
         doc = cg.load_state(TEMPLATE)
         index, diagnostics = cg.build_index(doc, [], "A")
-        self.assertEqual(diagnostics, [])
+        # v3.0 模板没有 preregistration；由此产生的 CM10 是警告，不是硬诊断。
+        hard = [d for d in diagnostics if d.rule not in cg.WARNING_RULES]
+        self.assertEqual(hard, [])
         self.assertEqual(index["counts"]["legacy_mechanisms"],
                          index["counts"]["mechanisms"])
         self.assertEqual(index["counts"]["mechanisms"],
@@ -763,7 +776,7 @@ def certified_state() -> dict:
     bound to that experiment and claim, and an assurance entry that points at a real SENA
     artifact. The text is marked synthetic; nothing here is a research result.
     """
-    import evidence_outcome as eo
+    import records as rc
     doc = state()
     doc["experiments"][0]["preregistration"]["outcomes"][0]["criterion"] = {
         "kind": "quantitative", "quantity": "效应量",
@@ -787,7 +800,7 @@ def certified_state() -> dict:
             "result_summary": content,
             "sources": [{"id": "S1", "kind": "result",
                          "location": "results/A/X1/summary.json",
-                         "content": content, "digest": eo.digest(content)}],
+                         "content": content, "digest": rc.digest(content)}],
             "observations": [{"id": "OBS1", "statement": content, "scope": "数据集 A",
                               "source_ids": ["S1"]}],
         },
@@ -813,7 +826,7 @@ def certified_card(doc: dict) -> dict:
                       "source": {"kind": "result",
                                  "location": "results/A/X1/summary.json",
                                  "content": content,
-                                 "digest": __import__("evidence_outcome").digest(content)}}],
+                                 "digest": rc.digest(content)}}],
     }
     return {
         "_schema": pc.SCHEMA_INSIGHT, "id": "IC1", "at_state_version": 4, "actor": "R6",
@@ -960,7 +973,7 @@ class TestInsightCertificationChain(unittest.TestCase):
                           "source": {"kind": "result",
                                      "location": "results/A/X1/summary.json",
                                      "content": "效应量 0.8（SYNTHETIC FIXTURE）",
-                                     "digest": __import__("evidence_outcome").digest(
+                                     "digest": rc.digest(
                                          "效应量 0.8（SYNTHETIC FIXTURE）")}}],
         }
         assessment, _ = pc.assess_experiment(self.state, packet)

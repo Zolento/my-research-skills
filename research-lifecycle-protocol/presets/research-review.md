@@ -6,7 +6,7 @@
 |---|---|
 | preset id | `research-review` |
 | 顶层入口 | `continue-research` |
-| 执行授权 | `read_only`（权限层 `read_only`）|
+| 执行方式 | 直接运行（无需授权）|
 | registry trigger | `manual` |
 | 分组 / 优先级 | `user` / 100（越小越优先）|
 | 协议来源 | 提供版 `presets/research-review.md` 正文 + 本仓库 9 节契约 |
@@ -17,7 +17,7 @@
 
 - 中文意图：只读总结：已确立的结论、仍未知的部分、未完成任务与下一决策选项
 - English intent: read-only summary of established results, unknowns and next decisions
-- 入口 `continue-research`；授权 `read_only`；共同约束见 [shared-contract.md](../shared-contract.md)。
+- 入口 `continue-research`；执行无需授权；共同约束见 [shared-contract.md](../shared-contract.md)。
 
 ## 2. 触发条件
 
@@ -43,7 +43,7 @@
   - 写 canonical state
   - 执行实验
   - 改策略记忆
-- 共同硬边界见 `shared-contract.md`：canonical state 是唯一科学事实、只读请求不得触发执行、工程故障不得写成否证、AALG/PEIG/容量与公平对照优先于 Preset、不得自行授权 GPU 或发布。
+- 共同硬边界见 `shared-contract.md`：canonical state 是唯一科学事实、只读请求不得触发执行、工程故障不得写成否证、容量与公平对照优先于 Preset；执行不需要授权，对外发布仍需用户同意。
 
 ## 5. 复用的阶段、脚本与检查器
 
@@ -52,7 +52,6 @@
   - `scripts/cognition.py`
   - `scripts/strategy_memory.py`
   - `scripts/prediction_compare.py`
-  - `scripts/evidence_outcome.py`
 - 规则号：本仓库自身产生 `PR1`—`PR10`；科学判定仍由既有规则号给出。
 
 ## 6. 执行步骤
@@ -102,8 +101,8 @@
 
 - 机器可读停止条件：
   - 报告输出即停
-- 失败处理：无法继续时 `HOLD`（退出码 4）并说明 `hold_reason`；不重复检查、不放宽门禁。
-- 恢复条件：状态变化后可再次尝试；同一指纹超过上限即交人裁决。
+- 失败处理：无法继续时 `HOLD`（退出码 4）并说明 `hold_reason`；不重复检查、不放宽科学判据。
+- 恢复条件：状态变化后可再次尝试；同一失败连续多次没有新信息时，建议重新设计而不是继续重试
 
 ---
 

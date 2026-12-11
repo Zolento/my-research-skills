@@ -932,15 +932,15 @@ class TestRegistrationAndPackaging(unittest.TestCase):
         listed = dict(re.findall(r"^((?:EQ|NN)\d+)\s+硬\s{2}(.+)$", out, re.M))
         self.assertEqual(listed, seq.RULES)
 
-    def test_new_assets_are_registered_in_skill(self) -> None:
-        """新资产必须登记在**完整资源目录**里，且 L0 必须指向该目录。
+    def test_new_assets_are_registered_in_the_reference_index(self) -> None:
+        """v3.0：L0 不再复制资源目录；登记义务仍在 `references/reference-index.md`。
 
-        v2.2.0 把 §2 的 19 KB 资源索引下沉到 `references/reference-index.md`。
-        登记义务没有消失，位置变了：查得到（目录里有）＋找得到（L0 指向它）。
+        SKILL.md 有意不引用 reference-index（L0 只保留按需加载表），
+        所以这里只检查「资源目录里有登记」，不再要求 L0 指向它。
         """
         skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
-        self.assertIn("references/reference-index.md", skill,
-                      "L0 未指向完整资源目录")
+        self.assertNotIn("references/reference-index.md", skill,
+                         "L0 又退回复制完整资源目录")
         index = (ROOT / "references" / "reference-index.md").read_text(encoding="utf-8")
         for rel in ("references/structural-equivalence-policy.md",
                     "templates/structural-equivalence-audit.template.json",
@@ -955,10 +955,14 @@ class TestRegistrationAndPackaging(unittest.TestCase):
             self.assertIn(f"{name}.json", readme,
                           f"README 未登记 fixture {name}.json")
 
-    def test_new_gate_is_documented_in_skill_selfcheck(self) -> None:
-        skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
-        self.assertIn("structural_equivalence_check.py", skill,
-                      "SKILL §8 D 未登记新的机械闸门")
+    def test_new_gate_is_wired_into_release_check(self) -> None:
+        """v3.0：SKILL §9 只要求跑 release_check；每个机械闸门登记在 STEPS 里。"""
+        import release_check
+        titles = [title for title, _ in release_check.STEPS]
+        self.assertTrue(any("Structural Equivalence" in title for title in titles),
+                        f"release_check 未登记 Structural Equivalence：{titles}")
+        names = [getattr(fn, "__name__", "") for _, fn in release_check.STEPS]
+        self.assertIn("step_structural_equivalence", names)
 
     def test_cli_requires_exactly_one_mode(self) -> None:
         with self.assertRaises(SystemExit) as ctx:

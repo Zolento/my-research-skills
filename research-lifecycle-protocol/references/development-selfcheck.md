@@ -127,24 +127,9 @@ git log --oneline -S"<被删章节的关键词>" -- SKILL.md
 **改完后问一句：这次漏掉的位置，属于 A/B/C 里的哪一类？**
 如果是**新的一类**，把它加进上表 —— 否则下一轮还会漏在同一处。
 
-### Execution gate within R8/R9 and bounded R10 diagnosis
+### 实验执行（v3.0）
 
-Read [execution-identifiability.md](../references/execution-identifiability.md) before
-managed experiments or diagnostic repairs. Use `scripts/experiment_execute.py`
-issue/run with a current scheduler and content-bound manifest. Formal X3/X4
-requires PEIG PASS; prospectively bounded exploration/X1/X2/pilots use PILOT_ONLY.
-HOLD affects the named claim validation. Record R7 attacks and real arm/control
-values; a control ID or reviewer score is not mechanical evidence of validity.
+实验没有签发步骤。设计 → 复核代码 → 有限预跑 → 直接运行 → 记录与分析。运行记录写
+`results/<route>/<XID>/`；不要求清单、收据、调度器或预算。会拦住的只有缺配置、覆盖结果、
+进程起不来、数据不可读、训练信息泄漏、评估不公、GPU 冲突和用户的明确禁止。
 
-Use diagnose for R10 decision-bearing repairs. The finite shared route ledger
-prevents rewording, repeated R10, new IDs/seeds, scope edits, extra U or documents
-from manufacturing progress. After the configured limit, stop diagnosis and use
-existing REDESIGN/T8/R14 authority. Do not iterate experiment cards to make PEIG
-pass indefinitely. Post-hoc explanations are exploratory; confirm them with an
-independent identifying protocol. Scientific uncertainty remains uncertainty.
-
-For MRI, verify `scripts/mri_training.py sync-agents` and the real `issue` / `run` policy checks through the CLI regression tests.
-The runner covers only its managed entrypoint, not arbitrary external GPU paths.
-It never grants global GPU control. Legacy states remain compatible, with no
-retrospective execution PASS. R9.O retains and verifies the managed execution records;
-R11 uses scheduler-check to source-check actual EIG. Full tests use mock/dry-run.

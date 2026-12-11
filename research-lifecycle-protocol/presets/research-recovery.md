@@ -6,7 +6,7 @@
 |---|---|
 | preset id | `research-recovery` |
 | 顶层入口 | `continue-research` |
-| 执行授权 | `recover_no_experiment`（权限层 `derived`）|
+| 执行方式 | 直接运行（无需授权）|
 | registry trigger | `manual` |
 | 分组 / 优先级 | `user` / 100（越小越优先）|
 | 协议来源 | 提供版 `presets/research-recovery.md` 正文 + 本仓库 9 节契约 |
@@ -17,7 +17,7 @@
 
 - 中文意图：从磁盘而不是聊天历史恢复：重读 skill 契约、canonical state、认知投影与未完成任务
 - English intent: restore skill contract, research state, memory and in-flight tasks from disk
-- 入口 `continue-research`；授权 `recover_no_experiment`；共同约束见 [shared-contract.md](../shared-contract.md)。
+- 入口 `continue-research`；执行无需授权；共同约束见 [shared-contract.md](../shared-contract.md)。
 
 ## 2. 触发条件
 
@@ -45,7 +45,7 @@
   - 修改 canonical 科学事实
   - 重置 state_version/锚点/预算
   - 补造历史预测
-- 共同硬边界见 `shared-contract.md`：canonical state 是唯一科学事实、只读请求不得触发执行、工程故障不得写成否证、AALG/PEIG/容量与公平对照优先于 Preset、不得自行授权 GPU 或发布。
+- 共同硬边界见 `shared-contract.md`：canonical state 是唯一科学事实、只读请求不得触发执行、工程故障不得写成否证、容量与公平对照优先于 Preset；执行不需要授权，对外发布仍需用户同意。
 
 ## 5. 复用的阶段、脚本与检查器
 
@@ -62,10 +62,10 @@
 **提供版执行协议（逐字）：**
 
 1. 从安装位置确认 Skill 版本，读取对应入口、项目规则和授权。读取路线 State / Scheduler / Cognitive Memory、进程状态、最新实验与 Git 工作区状态。
-2. 检查 State/Memory 的来源版本、未完成 R10 修复、失败限制、预注册锁定状态、资源预算；必要时仅重建可派生记忆，不改历史结论。
+2. 检查 State/Memory 的来源版本、未完成 R10 修复、失败限制、已记录的事前判据与资源事实；必要时仅重建可派生记忆，不改历史结论。
 3. 针对在途 GPU/外部任务检查实际进程和产物；未知状态不自动重试。检查配置/代码/数据版本与原任务匹配。
 4. 恢复上一条已承诺且尚未完成的合法研究动作；区分真正阻断、可独立推进工作和已完成动作。
-5. 形成一份有限的恢复检查点；如果用户只要求恢复，报告状态并停止。若同时明确授权继续研究，再转 `research-loop`，沿用原预算。
+5. 形成一份有限的恢复检查点；如果用户只要求恢复，报告状态并停止。若同时明确授权继续研究，再转 `research-loop`，沿用已记录的计算条件。
 
 **在本仓库中实际执行的命令：**
 
@@ -111,5 +111,5 @@
 - 机器可读停止条件：
   - 严重兼容性错误（LH blocking）
   - 状态无法解析
-- 失败处理：无法继续时 `HOLD`（退出码 4）并说明 `hold_reason`；不重复检查、不放宽门禁。
-- 恢复条件：状态变化后可再次尝试；同一指纹超过上限即交人裁决。
+- 失败处理：无法继续时 `HOLD`（退出码 4）并说明 `hold_reason`；不重复检查、不放宽科学判据。
+- 恢复条件：状态变化后可再次尝试；同一失败连续多次没有新信息时，建议重新设计而不是继续重试

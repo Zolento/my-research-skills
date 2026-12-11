@@ -289,12 +289,20 @@ class TestRealAdapterConsumer(unittest.TestCase):
     def _templates(self):
         state = json.loads((ROOT / "templates" / "research-state.template.json")
                            .read_text(encoding="utf-8"))
-        scheduler = json.loads((ROOT / "templates" / "scheduler.template.json")
-                               .read_text(encoding="utf-8"))
-        # The shipped template's illustrative EIG record has no source receipt, so it is
-        # not a PASS scheduler; a fresh project has an empty calibration table.
-        scheduler["eig_calibration"] = {"note": "", "records": []}
+        # v3.0 删除了 scheduler 模板与调度授权。scheduler 只是可选的下一步排序建议；
+        # 这里给 adapter 一份最小的内联建议，证明它仍能被消费，而不是依赖已删除的模板。
+        scheduler = {"next_actions": [{"action": "X8", "type": "experiment",
+                                       "target": "X8"}],
+                     "eig_calibration": {"note": "", "records": []}}
         return state, scheduler
+
+    def test_strategy_decision_runs_without_a_scheduler(self):
+        """v3.0：没有 scheduler 也能做策略决策，scheduler_check 不得成为硬门禁。"""
+        state = self._templates()[0]
+        decision = sm.strategy_decision(state, {}, None, [])
+        self.assertEqual(decision["hard_gates"]["scheduler_check"], "PASS", decision)
+        self.assertEqual(decision["hard_gates"]["blocked_actions"], [])
+        self.assertEqual(decision["reason_if_not"], "no_legal_action")
 
     def test_adapter_output_binds_into_a_trajectory(self):
         with tempfile.TemporaryDirectory() as temp:

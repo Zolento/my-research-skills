@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""test_domain_mms.py — the Mechanism-to-Method Search contract and its loop consumption.
+"""test_domain_mms.py — the Mechanism-to-Method Search contract.
 
-MMS is advisory by design: the menu changes what the loop *shows* after a TAG
-transition; it does not reorder the scheduler or write state. The candidate contract
-(MM1–MM8) is the mechanical part: an empty-vague candidate is refused before it can
-enter the existing I2M pipeline.
+MMS is advisory by design: the menu changes what the agent *sees*; it does not reorder
+the scheduler or write state. The candidate contract (MM1–MM8) is the mechanical part:
+a vague candidate is refused, while scope-relationship notes (MM3b-review) are advisory
+and never fail a candidate. No preregistration, receipt, EIG, budget or stage is
+required by any check here.
 """
 
 from __future__ import annotations
@@ -16,12 +17,10 @@ import sys
 import tempfile
 import unittest
 
+import domain_guard as dg
 import domain_mms as mms
 import domain_profile as dp
-import evidence_outcome as eo
 import rlp_paths as rlp
-from test_evidence_outcome import TIMESTAMP, fixture
-from test_domain_tag import LoopHarness, profile_config
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -29,6 +28,22 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 def run_mms(*args: str) -> subprocess.CompletedProcess:
     return subprocess.run([sys.executable, str(ROOT / "scripts" / "domain_mms.py"),
                            *map(str, args)], capture_output=True, text=True, cwd=str(ROOT))
+
+
+def profile_config() -> dict:
+    return {
+        "_schema": dp.PROFILE_SCHEMA, "profile": "mri-reconstruction",
+        "acquisition": {"forward_operators": ["fourier"], "coils": 2,
+                        "undersampling": {"pattern": "vd"}, "noise": {"model": "gaussian"}},
+        "gt": {"available": False, "usage": "none"},
+        "ssl": {"type": "ssdu", "split": {"input": "theta", "loss": "lambda",
+                                          "held_out_validation": "omega_val",
+                                          "measurement_identity": {"fields": "subject/slice/volume/acquisition", "mask_sharing_allowed": True}},
+                "acs": {"usage": "frozen"}},
+        "model_selection": {"protocol": "omega_val", "uses_gt": False},
+        "metrics": {"primary": {"name": "nmse", "threshold": 0.02,
+                                "direction": "lower_is_better"}},
+    }
 
 
 def good_candidate() -> dict:
@@ -49,8 +64,31 @@ def good_candidate() -> dict:
                                "delta": "引入测量条件化先验加权，而非仅域微调"},
         "ssl_boundary_compliance": {"statement": "只用 Θ 输入与 Λ 损失；Ω_val 只做选择",
                                     "uses_gt_for_selection": False},
-        "anchor_alignment": "theory 主锚点下的机制改进（与 contract.primary_anchor 一致）",
     }
+
+
+class Harness:
+    """A legacy-root route with a canonical state and no process artefacts."""
+
+    def __init__(self, temp: str):
+        self.root = pathlib.Path(temp)
+        self.route = self.root / rlp.STORAGE_ROOT / "routes" / "A"
+        self.route.mkdir(parents=True, exist_ok=True)
+        self.state_path = self.route / "research-state.json"
+        self.state = {"state_version": 2,
+                      "contract": {"primary_anchor": "structure recovery"},
+                      "experiments": [{"id": "X1", "status": "running"}]}
+        self.write_state()
+
+    def write_state(self):
+        self.state_path.write_text(json.dumps(self.state, ensure_ascii=False),
+                                   encoding="utf-8")
+
+    def declare_profile(self, config: dict = None):
+        path = self.route / "domain" / "mri-reconstruction.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(config or profile_config(), ensure_ascii=False),
+                        encoding="utf-8")
 
 
 class TestCandidateContract(unittest.TestCase):
@@ -58,7 +96,7 @@ class TestCandidateContract(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.harness = LoopHarness(self.tmp.name)
+        self.harness = Harness(self.tmp.name)
         self.state = self.harness.state
         self.profile = profile_config()
 
@@ -109,10 +147,12 @@ class TestCandidateContract(unittest.TestCase):
         self.assertFalse(any(item.startswith("MM8") and "ssl_boundary" in item
                              for item in found))
 
-    def test_anchor_alignment_must_match_the_contract(self):
+    def test_unknown_gt_boundary_fails_closed(self):
+        """No profile config: GT status is unknown, so the boundary is required."""
         candidate = good_candidate()
-        candidate["anchor_alignment"] = "microvascular structure recovery（非本项目锚点）"
-        self.assertTrue(any(item.startswith("MM8") for item in self.errors(candidate)))
+        candidate.pop("ssl_boundary_compliance")
+        found = mms.candidate_errors(candidate, state=self.state)
+        self.assertTrue(any(item.startswith("MM8") for item in found), found)
 
     def test_other_declared_mechanism_needs_confirmation_evidence(self):
         candidate = good_candidate()
@@ -122,13 +162,38 @@ class TestCandidateContract(unittest.TestCase):
         candidate["mechanism_evidence"] = "R7 已确认的新机制记录见 F3"
         self.assertEqual(self.errors(candidate), [])
 
+    def test_anchor_alignment_is_not_a_process_gate(self):
+        """MM8 anchor alignment is gone: an unrelated anchor is prose, not an error."""
+        candidate = good_candidate()
+        candidate["anchor_alignment"] = "完全不同的一条路线"
+        self.assertEqual(self.errors(candidate), [])
+        self.assertEqual(self.state["contract"]["primary_anchor"], "structure recovery")
+
+    def test_mm3a_scope_change_requirement_is_gone(self):
+        """Repeated failures no longer force a scope_change_justification field."""
+        state = json.loads(json.dumps(self.state))
+        state["failures"] = [
+            {"id": "F1", "kind": "unsupported", "finding": "oversmoothing 未获支持"},
+            {"id": "F2", "kind": "deprioritized", "finding": "oversmoothing 再次失败"}]
+        candidate = good_candidate()
+        candidate["target_failure_mechanism"] = "oversmoothing"
+        found = mms.candidate_errors(candidate, profile_config=self.profile,
+                                     state=state)
+        self.assertFalse(any(item.startswith("MM3a") for item in found), found)
+
+    def test_no_prereg_receipt_eig_budget_or_stage_is_needed(self):
+        candidate = good_candidate()
+        state = {"state_version": 11, "experiments": [{"id": "X1", "status": "running"}]}
+        found = mms.candidate_errors(candidate, profile_config=self.profile, state=state)
+        self.assertEqual(found, [])
+
 
 class TestMenu(unittest.TestCase):
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.harness = LoopHarness(self.tmp.name)
+        self.harness = Harness(self.tmp.name)
 
     def test_failure_memory_links_directions(self):
         state = json.loads(json.dumps(self.harness.state))
@@ -163,24 +228,42 @@ class TestMenu(unittest.TestCase):
         self.assertEqual(len(payload["menu"]), 6)
 
 
-class TestLoopConsumption(unittest.TestCase):
+class TestAdvisoryMM3b(unittest.TestCase):
+    """MM3b-review must be advisory in the CLI, not a failure."""
 
-    def test_the_loop_menu_reaches_the_tag_transition(self):
-        """端到端：TAG 判定重复 → loop 输出携带 MMS 菜单（真实入口）。"""
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        harness = LoopHarness(tmp.name)
-        harness.record_repeat("snr_limit", "10x vd 20-coil")
-        action = {"action": "X13", "type": "discriminating_experiment",
-                  "target": "U2", "eig": "high", "cost": "low",
-                  "attribution_mechanism": "snr_limit",
-                  "attribution_scope": "10x vd 20-coil",
-                  "attribution_assumptions": ["高斯噪声"]}
-        import preset_router as pr
-        step = pr._loop_step(harness.ctx(harness.scheduler(action)))
-        self.assertIsNotNone(step["tag"]["transition_menu"])
-        self.assertEqual(len(step["tag"]["transition_menu"]["menu"]), 6)
-        self.assertIsNone(step.get("dispatched_action"))
+    MECHANISM = "undersampling_information"
+    LIMIT = {"mechanism": MECHANISM, "tag_class": "PHYSICAL_LIMIT_WITH_SCOPE",
+             "physical_limit": {"scope": ">=20x microvessel"},
+             "scope": ">=20x microvessel"}
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.harness = Harness(self.tmp.name)
+        self.harness.declare_profile()
+        dg.append_event(self.harness.route, dict(self.LIMIT))
+
+    def candidate(self, scope: str) -> pathlib.Path:
+        candidate = good_candidate()
+        candidate["target_failure_mechanism"] = self.MECHANISM
+        candidate["scope"] = scope
+        path = self.harness.route / "candidate.json"
+        path.write_text(json.dumps(candidate, ensure_ascii=False), encoding="utf-8")
+        return path
+
+    def test_disjoint_scope_is_an_advisory_note_not_a_failure(self):
+        proc = run_mms("validate", "--candidate", str(self.candidate(
+            "6x cortex large vessels")), "--state", str(self.harness.state_path))
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("[note]", proc.stderr)
+        self.assertIn("MM3b-review", proc.stderr)
+        self.assertIn("[ok]", proc.stdout)
+
+    def test_overlapping_scope_is_still_a_hard_violation(self):
+        proc = run_mms("validate", "--candidate", str(self.candidate(
+            ">=20x microvessel")), "--state", str(self.harness.state_path))
+        self.assertEqual(proc.returncode, 3, proc.stdout + proc.stderr)
+        self.assertIn("MM3b:", proc.stderr)
 
 
 class TestSelftest(unittest.TestCase):

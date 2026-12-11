@@ -31,8 +31,8 @@
 
     <control>/project/route-registry.json    路线已注册
     <control>/project/layout-policy.json     允许的例外（窄模式 + 理由 + 授权）
-    <control>/routes/<R>/experiments/<XID>/preregistration.json   实验已预注册
-    experiments/<R>/<XID>-<slug>/manifest.json                    实验已登记
+    experiments/<R>/<XID>-<slug>/                                   实验目录（身份即目录）
+    results/<R>/<XID>/                                              结果目录
     <control>/routes/<R>/research-state.json  experiments[].id    状态侧登记
 """
 
@@ -441,13 +441,21 @@ def allocate_doc(project: Path, route: str, slug: Any = None,
 
 
 def xid_registered(project: Path, control: Path, route: str, xid: str) -> Tuple[bool, str]:
-    """实验必须真的登记过：预注册 / manifest / canonical state 三处之一。"""
-    prereg = control / "routes" / route / "experiments" / xid / "preregistration.json"
-    if prereg.is_file():
-        return True, "preregistration"
+    """实验身份以**目录或状态**为准，不以任何签发材料为准。
+
+    v3.0：预注册、manifest、receipt 都不再是登记条件。已有实验目录
+    （`experiments/<R>/<XID>*` 或 `results/<R>/<XID>`）或 canonical state 里的一条记录，
+    就足以证明这个实验存在。
+    """
+    for base in (project / "experiments" / route, project / "results" / route,
+                 control / "routes" / route / "experiments"):
+        if not base.is_dir():
+            continue
+        if any(base.glob(f"{xid}*")):
+            return True, "directory"
     for directory in (project / "experiments" / route).glob(f"{xid}-*"):
-        if directory.is_dir() and (directory / "manifest.json").is_file():
-            return True, "manifest"
+        if directory.is_dir():
+            return True, "directory"
     state = control / "routes" / route / "research-state.json"
     if state.is_file():
         try:
@@ -564,7 +572,8 @@ def classify(rel: str, project: Path, control: Path, policy: Dict[str, Any]) -> 
         xid = raw_xid.split("-", 1)[0]
         ok, source = xid_registered(project, control, route, xid)
         if not ok:
-            return None, f"{xid} 未登记（{source}）；先走 RLP issue/run"
+            return None, (f"{xid} 在本路线找不到任何目录或状态记录（{source}）；"
+                          "先用 experiment_run.py new 建实验，或确认编号是否写错")
         if head == "experiments":
             if "-" not in raw_xid:
                 return None, "实验目录需要 XID-slug"
@@ -807,9 +816,8 @@ def git_new_files(project: Path) -> List[str]:
 def _fixture(root: Path) -> None:
     (root / "routes/A").mkdir(parents=True)
     (root / "routes/A/README.md").write_text("# A", encoding="utf-8")
-    control = root / rlp.STORAGE_ROOT / "routes/A/experiments/X021"
-    control.mkdir(parents=True)
-    (control / "preregistration.json").write_text("{}", encoding="utf-8")
+    # 实验身份由目录决定：不再需要 preregistration.json 之类的签发材料。
+    (root / rlp.STORAGE_ROOT / "routes/A/experiments/X021").mkdir(parents=True)
     (root / rlp.STORAGE_ROOT / "project").mkdir(parents=True)
     (root / "docs/refs").mkdir(parents=True)
 

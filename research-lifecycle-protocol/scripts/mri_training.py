@@ -6,19 +6,19 @@
     full_val_gt      有完整 val GT，按 PSNR（越大越好）或 complex_NMSE（越小越好）选 best_val
     gt_free_frozen   真正 GT-free，事前冻结无 GT 的选择指标、方向、来源、范围、停止准则
 
-本模块只做两件事：把受管段同步进项目根 `AGENTS.md`，以及在执行门禁里核对绑定配置。
-它**不**判断科学有效性，也不启动训练。任何缺项都 fail closed，不静默兜底。
+本模块做两件事：把受管段同步进项目根 `AGENTS.md`，以及用 `validate_report()` 校验一份
+`mri_training` 报告与领域 profile 的选模 / CSM 协议是否一致。它**不**判断科学结论，也不启动
+训练、不签发 receipt。`validate_report()` 是保留下来的科学校验入口，v3 的 run/report 工具
+必须直接调用它（旧的 `execution_binding()` 已随执行门禁一起删除）。
 """
 from __future__ import annotations
 
 import argparse
 import hashlib
-import json
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Optional, Tuple
 
 import domain_profile
-import rlp_paths
 
 POLICY = (Path(__file__).resolve().parents[1]
           / domain_profile.profile_doc("mri-reconstruction")).with_name("training-policy.md")
@@ -309,48 +309,11 @@ def validate_report(report: Dict[str, Any], project: Path,
     return selection, summary
 
 
-def execution_binding(state_path: Path, state: dict, configs: list[dict]) -> dict | None:
-    profile = domain_profile.load(state_path.parent, "mri-reconstruction", state=state)
-    try:
-        project = rlp_paths.project_root_from_state(state_path)
-    except rlp_paths.LayoutError:
-        if not profile.active:
-            return None
-        raise ValueError("MRI_TRAINING_AGENTS: 无法解析 MRI 项目根") from None
-    agents = project / "AGENTS.md"
-    text = agents.read_text(encoding="utf-8") if agents.is_file() else ""
-    if not profile.active and BEGIN not in text and END not in text:
-        return None
-    policy = project_section(POLICY.read_text(encoding="utf-8"))
-    if project_section(text) != policy:
-        raise ValueError("MRI_TRAINING_AGENTS: 先同步项目根 AGENTS.md 的 MRI 训练规则")
-    reports = [config["mri_training"] for config in configs if "mri_training" in config]
-    if not reports:
-        raise ValueError("MRI_TRAINING_REPORT: 绑定训练配置必须包含 mri_training")
-    model = profile.config.get("model_selection")
-    if isinstance(model, dict) and model.get("uses_loss_measurements") is True:
-        raise ValueError(
-            "MRI_TRAINING_SELECTION: 禁止使用自监督 mask split 损失或测量残差选模")
-    summaries: List[Dict[str, Any]] = []
-    for report in reports:
-        if not isinstance(report, dict):
-            raise ValueError("MRI_TRAINING_REPORT: mri_training 必须是对象")
-        mode = report.get("mode", "training")
-        if mode == "evaluation_only":
-            continue
-        if mode != "training":
-            raise ValueError("MRI_TRAINING_REPORT: mode 必须为 training 或 evaluation_only")
-        _, summary = validate_report(report, project, profile)
-        summaries.append(summary)
-    return {
-        "policy_sha256": hashlib.sha256(policy.encode("utf-8")).hexdigest(),
-        "profile_sha256": hashlib.sha256(json.dumps(
-            profile.config, sort_keys=True, ensure_ascii=False
-        ).encode("utf-8")).hexdigest() if profile.active else None,
-        "report_digests": [hashlib.sha256(json.dumps(
-            summary, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
-            for summary in summaries],
-    }
+# NOTE (v3.0): ``execution_binding()`` was deleted together with the execution gate it
+# fed (PEIG/AALG receipts). The science check it wrapped is ``validate_report()`` above,
+# which remains the single entry for validating a training report against the domain
+# profile and the two legal selection protocols. The new run/report tooling must call
+# ``validate_report()`` directly; it must not re-introduce a receipt-shaped binding.
 
 
 def main() -> int:

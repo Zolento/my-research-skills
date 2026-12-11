@@ -2,8 +2,8 @@
 
 > **结论：用户只需要说四个入口之一。`R0`—`R14` 是**内部实现**，用户不需要知道它们。**
 >
-> **在调用解析里的位置：** 这四个入口是 [SKILL.md](../SKILL.md) §0 解析顺序的**第 1 层**
-> （自然语言等价表达是第 2 层）。`phase=` 是**第 3 层**的专家 / 调试覆盖，**不是常态入口**。
+> **在调用解析里的位置：** 这四个入口是调用解析的**第 1 层**，自然语言等价表达是第 2 层。
+> `phase=` 只是调试用的专家覆盖，**不是常态入口**。
 
 **为什么要有这个文件：** 系统内部已经成熟（15 阶段、八类对象、24 条硬规则），
 但**入口若没做好，真实使用会退化成「用户一调用 → Agent 看见 R0—R14 → 不知道该从哪开始」**。
@@ -11,8 +11,8 @@
 
 | 入口 | 什么时候用 | 主要做什么 | **不做什么** |
 |---|---|---|---|
-| **`start-project`** | **第一次**进入一个已有代码 / 实验 / 文献的项目 | 只跑 Bootstrap 序列 `B0`—`B6`（[SKILL.md](../SKILL.md) §0.3） | **不跑 `R3`—`R14`**；不编造状态 |
-| **`continue-research`** | 已有 Research State，咨询或授权继续研究 | 核对状态 → 按授权推荐或执行 → 回写证据 → 重选动作 | 不超出授权、资源预算和停止条件 |
+| **`start-project`** | **第一次**进入一个已有代码 / 实验 / 文献的项目 | 读项目、接管现状、建最小骨架（[SKILL.md](../SKILL.md) §2.1） | **不跑 `R3`—`R14`**；不编造状态 |
+| **`continue-research`** | 已有 Research State，咨询或授权继续研究 | 核对状态 → 按授权推荐或执行 → 回写证据 → 重选动作 | 不超出用户授权和停止条件 |
 | **`explore`** | **强制进入 Discovery**（尤其 Paradigm Escape） | 跑 `R3`—`R6`，且**保证 `P1`—`P6` 全跑** | 不用 feasibility / venue fit 杀范式候选 |
 | **`audit`** | **只攻击当前路线**，不扩展 | 跑 `R7` / `R10` / `R13` | **不产生新 idea**；不改 `claims[].status`（除 R10 的合法处置） |
 
@@ -60,7 +60,7 @@ Router 负责解析（显式 id > 别名 > 意图词 + 入口 > 意图词 > Loop
 
 **用途：** 把「一个已有代码/数据的仓库」变成「有 Research State 的项目」。
 
-**它只做一件事：看清现状。** 见 [SKILL.md](../SKILL.md) §0.3 的 `B0`—`B6`。
+**它只做一件事：看清现状。** 见 [SKILL.md](../SKILL.md) §2.1。
 
 **可直接粘贴的提示词：**
 
@@ -111,13 +111,13 @@ python3 scripts/legacy_handoff.py take   --state .research-lifecycle-protocol/ro
 
 **例行维护不询问用户。** 认知投影、STATUS、索引与不改变科学事实的同步按
 [operational-autonomy-policy.md](operational-autonomy-policy.md) 的 A 类自动执行。
-outcome / claim / assurance / failure / decision 属于 B 类，必须过既有门禁；
-门禁未过时 `HOLD` 并说明原因，不得反复请求「是否允许刷新记录」。
+outcome / claim / assurance / failure / decision 的更新是科学更新，走 R10 / R11 的写入路径。
+证据不足就说明缺什么，不得反复请求「是否允许刷新记录」。
 
 **默认是 Method-Driven，但边界不变。** 研究行动必须改变**可验证的科研决定**；机制发现应
 尽可能转化为针对问题的贡献设计；贡献需要**真实实现或相应形式化产物 + 可信验证**；
 **解释数量、状态版本与自评得分都不算进展**。readiness 成立时即可进入方法开发，不必等诊断停滞；
-但 I2M 只提出候选动作，执行仍受 Scheduler、PEIG/AALG、预算与授权约束。
+但 I2M 只提出候选动作，执行仍受用户授权与真实资源约束。
 诊断服务于一个**可改变的研究决定**；一旦出现可操作的机制，优先设计具体方法与最小判别干预，而不是继续细化解释。汇报按
 **Problem / Insight / Method / Evidence / Next Decision** 五段给，不写长篇归因报告。
 主锚点不是方法/性能时，按该锚点自己的贡献类型推进（`insight_to_method.anchor_path`）。
@@ -149,7 +149,7 @@ Insight 的简洁方法；相比最简单的替代方案为何必要）、**Evid
 方法简洁与决定性实验，而非算法复杂度、模块数量、诊断数量或表面 SOTA。
 
 每轮用最简洁形式回答：**我们要解决什么问题？新发现是什么？据此设计了什么贡献？
-什么证据改变了判断？下一步最值得做什么？** 探索、执行、证据写入与主锚点判定继续遵守既有硬门禁
+什么证据改变了判断？下一步最值得做什么？** 探索、执行、证据写入与主锚点判定继续遵守科学判定
 与授权边界；不夸大证据，也不因机制未完全解释就阻止有依据的创新。
 
 执行请求下，在已授权范围内循环：
@@ -159,16 +159,16 @@ Insight 的简洁方法；相比最简单的替代方案为何必要）、**Evid
    `next_actions`；终态实验缺 outcome 事务时检查三件套是否齐备。
 2. 读认知记忆 `cognition/context-brief.md`（默认路径，无需用户指定）：
    恢复机制、未解异常、未收口竞争、禁止重复方向与上一轮决策。
-3. 按 [scheduler-policy.md](scheduler-policy.md) §3 选择当前可执行动作。
-4. 执行动作，核验产物，按对应阶段契约回写 state。
-   合法的 outcome 事务可自动提交；证据不足则 `HOLD`，不得从日志现编 outcome。
+3. 按当前 state 与尚未解决的不确定性选择下一个动作。
+4. 执行动作，核验产物，按 R10 / R11 的路径回写 state。
+   证据不足就说明缺什么，不得从日志现编 outcome。
 5. 用新增证据重选动作；收尾时重建认知记忆
    （`python3 scripts/cognition.py build --state <state.json>`，并让 `check` 退出 0）。
    已有授权不因跨越阶段而失效。
 6. 按 [scientific-communication-policy.md](scientific-communication-policy.md) 汇报：
    先科学结论与下一步决定，操作细节只保留影响判断的部分。
 
-停止条件是用户指定边界、预算耗尽、必要授权缺失，或确无可执行动作。
+停止条件是用户指定边界、真实资源耗尽、必要授权缺失，或确无可执行动作。
 若修复尚未闭环，停止不代表阶段完成。报告阻塞，保留有效状态和未完成产物；不得伪造 closure。
 等待实验时，继续不依赖结果且已获授权的工作。无独立工作时报告等待原因。
 不得把推荐下一步、重复校验或创建文档当作已经执行了研究动作。
@@ -179,9 +179,9 @@ Insight 的简洁方法；相比最简单的替代方案为何必要）、**Evid
 继续推进当前研究，在已授权资源内执行，不要重复首次接管。
 围绕主锚点，让实验结果产生下一条方法假设和可判别的干预。
 机制未证实时可以提出候选，但不得把机制假设写成既定事实。
-结果产生后先做 [Evidence Outcome Analysis](evidence-outcome-analysis.md)，再经 R10/R11 回写。
+结果产生后先按 [phase-r9-r11-experiment-loop.md](phase-r9-r11-experiment-loop.md) 判断有效性，再经 R10/R11 回写。
 有效 negative evidence 进入科学记忆，无效执行不能否证 hypothesis。选下一动作前读取
-stop rules，并通过 planning 与 post-update Assurance；缺审计则 HOLD。
+stop rules。结果有争议时做一次 R7 审查（[loop-assurance-review.md](loop-assurance-review.md)）。
 候选失败后检查失败范围。遇到方法瓶颈，按 R5.1 补检索并阅读关键机制与实现资料。
 将资料转成有来源、适用条件和最小对照的方法干预，再继续探索。
 不要求先解释全部未知。遇到真实阻塞时说明依赖和可继续的独立工作。
@@ -254,12 +254,12 @@ stop rules，并通过 planning 与 post-update Assurance；缺审计则 HOLD。
 3. **按入口范围收尾。** `start-project`、`explore`、`audit` 完成本次请求后停止。
    `continue-research` 按 §2 区分咨询与执行，不因阶段结束重复请求已有授权。
 4. **状态纪律不因入口而放松。** 任何入口都不得编造状态条目
-   （判据见 [SKILL.md](../SKILL.md) §0.3：每条必须能指回真实来源）。
+   （判据见 [SKILL.md](../SKILL.md) §2.1：每条必须能指回真实来源）。
 
 ## Bootstrap 编排 B0—B6（从 L0 迁入）
 
 > 以下内容自 v2.2.0 起从 `SKILL.md` 的 L0 常驻核心迁出，本节为该规则的**权威落点**。
-> L0 只保留可判定的短约束与本节指针。来源：`SKILL.md` §0.3。
+> L0 只保留可判定的短约束与本节指针。来源：`SKILL.md` §2.1。
 
 **结论：第一次在本项目调用本 Skill 时，只允许执行下面这一个 Bootstrap 序列；不得自动跑 `R3`—`R14`。**
 ```text
@@ -284,7 +284,7 @@ B6 Recommend Next Action    ─▶ 给出下一步建议，**然后停下等用�
 
 > **`first invocation = observe before intervene`。**
 > 首次运行的价值在于**看清现状**，不在于推进研究。
-> **B6 之后必须停** —— 由用户决定下一步跑哪些阶段（见 §0 的 `phase` 参数）。
+> **骨架建完必须停** —— 由用户决定下一步往哪走。
 **B3 的稀疏纪律（本序最重要的一条）：**
 > **`State completeness is not a goal; grounded completeness is.`**
 > **稀疏的真实状态优于编造的完整状态。**

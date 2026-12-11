@@ -45,7 +45,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import cognition as cg
-import execution_gate as eg
+import records as rc
 
 Diagnostic = cg.Diagnostic
 
@@ -959,7 +959,7 @@ def observation_source_errors(packet: Any) -> List[Diagnostic]:
             continue
         if not isinstance(outcome.get("id"), str) or not outcome["id"].strip():
             failures.append(Diagnostic("PC2", path, "缺少 id"))
-        if eg.source_observation({"diagnostic_observation": outcome.get("source")}) is None:
+        if rc.bound_source(outcome.get("source")) is None:
             failures.append(Diagnostic(
                 "PC2", path + ".source",
                 "source 必须绑定来源：恰好 {kind, location, content, digest}，"
@@ -2559,7 +2559,7 @@ def _r9o_receipt(experiment: Any) -> Optional[Tuple[str, str, str]]:
     `evidence[].diagnostic_observation`; a receipt whose hashes do not match its own content
     is not a receipt.
     """
-    import evidence_outcome as eo
+    import records as eo
     if not isinstance(experiment, dict):
         return None
     record = experiment.get("outcome_analysis")
@@ -2580,7 +2580,7 @@ def _r9o_receipt(experiment: Any) -> Optional[Tuple[str, str, str]]:
     for source in packet.get("sources") or []:
         if not isinstance(source, dict):
             return None
-        if source.get("digest") != eo.digest(source.get("content")):
+        if source.get("digest") != rc.digest(source.get("content")):
             return None
     for observation in packet.get("observations") or []:
         if not isinstance(observation, dict):
@@ -3013,9 +3013,9 @@ def _fixture() -> Tuple[Dict[str, Any], Dict[str, Any]]:
 
 
 def _source(content: str) -> Dict[str, str]:
-    import evidence_outcome as eo
+    import records as eo
     return {"kind": "result", "location": "results/A/X1/summary.json",
-            "content": content, "digest": eo.digest(content)}
+            "content": content, "digest": rc.digest(content)}
 
 
 def _branch_fixture() -> Tuple[Dict[str, Any], Dict[str, Any]]:
@@ -3574,7 +3574,7 @@ def selftest() -> int:
     # P1: certification needs a qualified adjudication of *this* prediction, an R9.O
     # receipt in the supporting direction, bound evidence, and an audit whose result is
     # known. Every ingredient below is canonical or comes from the audit's owner.
-    import evidence_outcome as eo
+    import records as eo
     certified_state = json.loads(json.dumps(state))
     certified_state["assurance"] = [{"id": "A1", "target": "H1",
                                      "attack_type": "structural-equivalence",
@@ -3592,7 +3592,7 @@ def selftest() -> int:
         "sources": [{"id": "S1", "kind": "result",
                      "location": "results/A/X1/summary.json",
                      "content": "落差 0.8 dB（SYNTHETIC FIXTURE）",
-                     "digest": eo.digest("落差 0.8 dB（SYNTHETIC FIXTURE）")}],
+                     "digest": rc.digest("落差 0.8 dB（SYNTHETIC FIXTURE）")}],
         "observations": [{"id": "OBS1", "statement": "落差 0.8 dB",
                           "scope": "数据集 A", "source_ids": ["S1"]}],
     }

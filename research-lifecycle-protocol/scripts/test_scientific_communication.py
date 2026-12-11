@@ -75,38 +75,52 @@ class TestCommunicationPolicy(unittest.TestCase):
 
 
 class TestOperationalPolicy(unittest.TestCase):
+    """v3.0 执行自主：设计→复核→预跑→直接执行，缺内部材料不是阻塞。"""
 
     def setUp(self):
         self.policy = read("references/operational-autonomy-policy.md")
 
-    def test_three_classes_are_explicit(self):
-        for phrase in ("A. Routine Maintenance", "B. Evidence-Gated Scientific Updates",
-                       "C. Privileged Research Actions"):
-            self.assertIn(phrase, self.policy)
-        self.assertIn("自动执行，不询问用户", self.policy)
-        self.assertIn("全部通过才可自动提交，否则 `HOLD`", self.policy)
-        self.assertIn("本次改造不新增任何权限", self.policy)
+    def test_execution_is_the_default_and_paperwork_does_not_block(self):
+        self.assertIn("设计清楚、复核通过、预跑通过，就直接跑", self.policy)
+        self.assertIn("缺一份内部材料不是停下来的理由", self.policy)
+        self.assertIn("不反复问「能不能跑」「能不能重试」「能不能换机器」", self.policy)
 
-    def test_routine_work_cannot_write_canonical_state(self):
-        self.assertIn("A 类不得写 `research-state.json`", self.policy)
-        self.assertIn("投影刷新不得改变 canonical state", self.policy)
-        self.assertIn("同一动作重复执行必须安全", self.policy)
-        self.assertIn("不得把「刷新版本号」当成同步", self.policy)
+    def test_retry_does_not_create_a_new_xid(self):
+        self.assertIn("重试不新建 XID", self.policy)
+        self.assertIn("同一个研究问题始终是同一个实验", self.policy)
 
-    def test_termination_and_stale_telemetry_are_not_science(self):
-        self.assertIn("进程终止不是科学完成", self.policy)
-        self.assertIn("过期 telemetry 不是当前事实", self.policy)
-        self.assertIn("未验证日志不是 outcome", self.policy)
-        self.assertIn("真实阻塞必须保留", self.policy)
+    def test_only_real_blockers_stop_execution(self):
+        section = between(self.policy, "## 5. 什么才是真正的阻塞", "## 6.")
+        for phrase in ("数据损坏", "输出会覆盖", "目标进程根本无法启动",
+                       "训练信息泄漏", "用户当前明确禁止"):
+            self.assertIn(phrase, section)
+        self.assertIn("第 4 类是科学正确性，不是流程", section)
 
-    def test_conflicts_hold_and_recovery_is_bounded(self):
-        self.assertIn("冲突时 HOLD", self.policy)
-        self.assertIn("有限恢复，不无限循环", self.policy)
-        self.assertIn("最多按既有冷却/上限重试", self.policy)
+    def test_old_gate_reasons_are_explicitly_deprecated(self):
+        """v3.0 删除的阻塞理由必须被明确列为历史，而不是继续生效。"""
+        section = between(self.policy, "## 6. 已废弃的阻塞理由", "## 7.")
+        for phrase in ("缺 receipt", "缺 scheduler", "缺 EIG", "缺预注册", "缺证据事务",
+                       "GPU 小时超出某个内部额度", "跑过很多次", "换了服务器或换了卡"):
+            self.assertIn(phrase, section)
+        self.assertIn("不再是", section)
+        self.assertIn("不得", section)
 
-    def test_analysis_does_not_trigger_experiments(self):
-        self.assertIn("用户只请求分析时，不得擅自执行研究实验", self.policy)
-        self.assertIn("用户请求继续科研时，不得因例行维护反复请求批准", self.policy)
+    def test_resource_conflict_is_real_and_telemetry_is_only_advice(self):
+        self.assertIn("真正互斥的只有 GPU 与数据写入", self.policy)
+        # 「调度状态不是科学状态」在 v3.0 由这句承载：只核对实际占用，不靠队列/遥测推断。
+        self.assertIn("核对实际占用，不靠队列状态猜", self.policy)
+        self.assertIn("遥测里的 `next_actions` 是排序建议，不是许可凭证", self.policy)
+
+    def test_repeated_maintenance_is_idempotent(self):
+        self.assertIn("维护动作重复执行必须安全", self.policy)
+        # 重复维护的第二个边界：失败要说真话，不得把「重跑过」写成「已同步」。
+        self.assertIn("失败保留真实原因，不宣称已同步", self.policy)
+
+    def test_read_only_requests_do_not_trigger_experiments(self):
+        """只读请求不得升级为执行；这条边界由 SKILL §8 与执行自主政策共同承载。"""
+        skill = read("SKILL.md")
+        self.assertIn("只读请求不得擅自升级为实际执行", skill)
+        self.assertIn("已授权的研究任务里，执行是默认动作", self.policy)
 
 
 class TestRepresentativeReports(unittest.TestCase):
@@ -184,30 +198,31 @@ class TestRepresentativeReports(unittest.TestCase):
 class TestPolicyWiring(unittest.TestCase):
     """The policies must be reachable from the runtime contract, not only from a new file."""
 
-    def test_skill_and_runtime_documents_link_the_policies(self):
+    def test_skill_reaches_both_policies_through_the_writing_policy(self):
         skill = read("SKILL.md")
-        self.assertIn("references/scientific-communication-policy.md", skill)
-        self.assertIn("references/operational-autonomy-policy.md", skill)
-        self.assertIn("scripts/operational_reconcile.py", skill)
+        self.assertIn("references/writing-policy.md", skill)
+        writing = read("references/writing-policy.md")
+        self.assertIn("scientific-communication-policy.md", writing)
+        self.assertIn("operational-autonomy-policy.md", writing)
         for path in ("shared-contract.md", "references/invocation-prompts.md",
                      "presets/research-loop.md"):
             text = read(path)
             self.assertIn("scientific-communication-policy.md", text, path)
             self.assertIn("operational-autonomy-policy.md", text, path)
 
-    def test_the_loop_payload_declares_operations(self):
+    def test_loop_payload_has_no_operational_reconciler(self):
+        """v3.0 删除了 operational_reconcile：loop payload 不再声明 operations。"""
         text = read("scripts/preset_router.py")
-        self.assertIn("ops.reconcile(", text)
-        self.assertIn('"operations": operational', text)
-        self.assertIn('"operational_holds"', text)
-        preset = read("presets/research-loop.md")
-        self.assertIn("`operations`", preset)
-        self.assertIn("`operational_holds`", preset)
+        self.assertFalse("ops.reconcile(" in text, "loop payload 仍在调用 ops.reconcile")
+        self.assertFalse("operational_reconcile" in text,
+                         "loop payload 仍引用已删除的 operational_reconcile")
 
     def test_the_new_tests_are_part_of_the_release_gate(self):
         text = read("scripts/release_check.py")
-        self.assertIn("test_operational_reconcile.py", text)
         self.assertIn("test_scientific_communication.py", text)
+        # v3.0 删除了 test_operational_reconcile.py；发布闸门不得再要求这个文件。
+        self.assertFalse("test_operational_reconcile.py" in text,
+                         "release_check.py 仍要求已删除的 test_operational_reconcile.py")
 
 
 if __name__ == "__main__":

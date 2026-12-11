@@ -27,7 +27,7 @@ plus evidence feedback plus an updated search policy.
 | Invalidation, one-hop check plus R11 fixpoint | `validity`, V18/V19 |
 | Frozen predictions | `experiments[].preregistration.outcomes`, V21 |
 | Evidence tiers and claim-status authority | `verification_tier`, V20/V22 |
-| Outcome classification | R9.O, [evidence-outcome-analysis.md](../references/evidence-outcome-analysis.md) |
+| Outcome classification | R9.O, [evidence-policy.md](../references/evidence-policy.md) |
 | Failure memory | `failures[]`, `negative_knowledge`, `stop_rules` |
 | Search-operator meta-memory | `scheduler.json` → `operator_stats` |
 | EIG producer/consumer split | `predicted_information_gain` / `observed_delta` |

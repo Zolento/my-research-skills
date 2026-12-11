@@ -26,7 +26,6 @@ import cognition as cg
 import decision_trajectory as dt
 import domain_guard as dg
 import domain_profile as dp
-import evidence_outcome as eo
 import rlp_paths as rlp
 import state_check as sc
 
@@ -460,18 +459,17 @@ class TestNewProject(MigratedTestBase):
         fresh = pathlib.Path(self.tmp.name) / "fresh-project"
         fresh.mkdir()
         import preset_router as pr
-        from test_evidence_outcome import fixture, TIMESTAMP
-        import evidence_outcome as eo
         route = fresh / rlp.STORAGE_ROOT / "routes" / "A"
         route.mkdir(parents=True)
-        state = eo.apply(*fixture("positive"), timestamp=TIMESTAMP)["state"]
+        # v3.0：不再有证据事务；一个合法的最小状态就足够验证路由启动。
+        state = json.loads((pathlib.Path(__file__).resolve().parent.parent /
+                            "templates" / "research-state.template.json").read_text())
         state_path = route / "research-state.json"
         state_path.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
         ctx = pr.project_context(state_path)             # must not raise
         self.assertEqual(ctx["state"]["state_version"], state["state_version"])
         self.assertFalse((fresh / rlp.LEGACY_STORAGE_ROOT).exists())
         self.assertTrue((fresh / rlp.STORAGE_ROOT).is_dir())
-        # the runtime matrix is READY
         self.assertEqual(rlp.runtime_status(fresh)["status"], rlp.RUNTIME_STATUS_READY)
 
     def test_new_projects_cannot_write_the_legacy_root(self):

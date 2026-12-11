@@ -30,7 +30,7 @@
 |---|---|---|---|---|---|---|
 | 引言（身份与职责分离） | 1,733 | **L0 保留** | 每次 | 是 | `release_check` L0 标记 | `test_context_architecture.TestL0Contract` |
 | §0 入口与四层解析 | 7,024 | **L0 §0.3 保留**（压缩为表格）+ [invocation-prompts](../references/reference-index.md) | 每次 | 是 | `preset_router check`、`router-fixtures` | `test_preset_router`、`test_state_check.TestSemanticEntryFirst` |
-| §0「各阶段的分工」 | 4,203 | [references/scheduler-policy.md](../references/scheduler-policy.md) §「Discovery Loop 与 Assurance Loop 的分工」 | 需要判断该跑哪侧时 | 否 | — | 本文件 §4 |
+| §0「各阶段的分工」 | 4,203 | [references/phase-r9-r11-experiment-loop.md](../references/phase-r9-r11-experiment-loop.md) §「Discovery Loop 与 Assurance Loop 的分工」 | 需要判断该跑哪侧时 | 否 | — | 本文件 §4 |
 | §0.1 锚定点 | 7,161 | [references/anchor-policy.md](../references/anchor-policy.md) §1 | 开工前；换方向 / 重新定位 / `anchor_role` 有争议 | **是**（门槛部分留在 L0） | L0 标记 `只有用户能授权` | `TestL0Contract` |
 | §0.2 锚点变更单 | 2,357 | [references/anchor-policy.md](../references/anchor-policy.md) §2 | 要改锚点时 | **是** | 同上 | 同上 |
 | §0.3 Bootstrap 编排 | 2,370 | [references/invocation-prompts.md](../references/invocation-prompts.md) | `start-project` | 是 | `context_planner` 的 `entry_context` | `test_context_architecture` |

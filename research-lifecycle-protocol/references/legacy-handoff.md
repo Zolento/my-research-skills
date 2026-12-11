@@ -31,7 +31,7 @@ for projects with **no** state; this is not one of them.
 | **LH4** | `scheduler.json`, when present, parses and its `state_version` matches the state | blocking |
 | **LH5** | The research contract records a goal and a primary anchor | warning |
 | **LH6** | Every terminal experiment records a result and a code revision | warning |
-| **LH7** | No terminal experiment lacks a preregistration | blocking |
+| **LH7** | No terminal experiment lacks a preregistration | warning (v3.0) |
 | **LH8** | `running` and `failed` experiments are reported and preserved | info |
 | **LH9** | Failures carry `negative_knowledge` or `stop_rules` | warning |
 | **LH10** | `ACCEPTED_LIMITATION` repairs are recovered as boundaries | info |
@@ -51,7 +51,7 @@ take over again.
 
 Three of these deserve a note.
 
-* **LH7 — no retrospective preregistration.** A terminal experiment without a frozen
+* **LH7 — no retrospective preregistration (warning since v3.0).** A terminal experiment without a frozen
   preregistration is a blocking compatibility error, because the pipeline's V21 requires
   one. The handoff must **not** invent a frozen prediction to make the state valid. The
   result stays unexplained until a stage with the right authority records what happened.
@@ -110,7 +110,7 @@ without `CM9` duplicate noise.
 | Situation | Legal handling |
 |---|---|
 | A frozen outcome has no machine-decidable criterion | reported as `retrospective`; `prediction_compare` returns `UNTESTABLE` and never a verdict |
-| A terminal experiment has no preregistration | blocking (`LH7`); no prediction is created |
+| A terminal experiment has no preregistration | warning (`LH7`); no prediction is created |
 | An observation was never preregistered | `exploratory`; it may not be described as a prediction success or failure |
 | Contract, failure conditions or route documents are missing | reported as `unknown`; the handoff does not write them |
 
@@ -191,7 +191,7 @@ python3 scripts/legacy_handoff.py take   --state .research-idea-pipeline/routes/
 1. **不重置** `state_version` / `claims[].status` / `evidence` / 实验 ID / 锚点 /
 诊断预算 / 历史决策；`research-state.json`、`scheduler.json` 与 `.execution` ledger
 在接管前后**逐字节相同**。
-2. **不补造历史。** 历史上没有预注册的终态实验是**阻塞级兼容性错误**（`LH7`），
+2. **不补造历史。** 历史上没有预注册的终态实验给**警告**（`LH7`，v3.0 起不再阻塞）：
 不得事后补一份冻结预测；没有可判定判据的冻结结果标 `retrospective`，
 契约 / 失败条件 / 文档缺失标 `unknown`。
 3. **可从 canonical 重建认知记忆**：机制 / 异常 / 竞争 / 失效边界全部由 `claims[]` /

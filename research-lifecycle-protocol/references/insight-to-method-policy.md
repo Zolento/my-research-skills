@@ -58,7 +58,7 @@
 **运行时落点：** `scripts/insight_to_method.py`（readiness/synthesis/contract/minimal-test/progress/
 anchor）；Loop 在**所有硬门禁之后**咨询它（`preset_router._loop_step` 末尾、`stagnation-breaker`），
 因此它**不会**越过完整性、未决攻击、失效传播、PEIG/AALG、预算或人工审批；
-`references/scheduler-policy.md` §3.1 与 §4 给出可执行规则与 `method_synthesis` 动作类型。
+`references/phase-r9-r11-experiment-loop.md` §3.1 与 §4 给出可执行规则与 `method_synthesis` 动作类型。
 
 **决策完整性（第十三轮，机械可校验）：**
 
@@ -66,7 +66,7 @@ anchor）；Loop 在**所有硬门禁之后**咨询它（`preset_router._loop_st
 
 | 约束 | 一句话 | 权威来源 |
 |---|---|---|
-| 动作状态 | `proposed → admissible → authorized_in_queue → dispatched → executed`；建议文本不是执行 | `references/scheduler-policy.md` §3.1、`insight_to_method.candidate_method_action` |
+| 动作状态 | `proposed → admissible → authorized_in_queue → dispatched → executed`；建议文本不是执行 | `references/phase-r9-r11-experiment-loop.md` §3.1、`insight_to_method.candidate_method_action` |
 | 授权绑定 | 队列条目须带 `method_candidate`/`method_version`/`method_digest`/`state_version`；仅同类型不授权；新方法走 `register_method_candidate` 首入 | 同上 |
 | Insight 绑定 | 机制/干预/预测/判别实验/对照必须来自**同一个主候选 H** 及其可追溯依赖链；不得跨对象拼接，refuted/killed/stale 不得凑数 | `insight_to_method._binding_errors`（I2M60–64） |
 | 证据方向 | `depends_on` ≠ `supports`；只有合格 `supports` 才抬高机制结论；自述审查不是审查 | `insight_to_method._mechanism_support`、`_review_credential` |

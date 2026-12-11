@@ -314,16 +314,16 @@ R0 Research Contract ─▶ R1 Research World Model ─▶ R2 Field Mapping
 ### 3.5 `experiments[]` — Experiment Graph（`X<n>`）
 
 `id` 是实验编号，可继续使用 `X7`、`X20`、`X100`。实验数量不限于六个。
-`stage` 是六类实验目的，可以重复。例如 `id: X20, stage: X4`。
+`stage` 是**可选**的实验目的标注，可以重复。例如 `id: X20, stage: X4`。
 不得把 `EXPERIMENT_STAGES` 当作 id 上限。登记失败时保留校验器原始错误，核对具体字段。
 
-**结论：每个实验节点必须携带完整 provenance；`stage` 只能是六段之一，`X2` 不得承担 claim 判别。**
+**结论：每个实验节点要能追到它用的代码、数据、配置与结果；`stage` 与预注册都不是必填。**
 
 | 字段 | 取值 / 类型（逐字） | 必填 | 说明 |
 |---|---|---|---|
 | `id` | `X<n>` | ✅ | |
 | `parent` | `null` 或存在的 `X` id | ✅ | V8；树不得成环 |
-| `stage` | `X1` \| `X2` \| `X3` \| `X4` \| `X5` \| `X6` | ✅ | 六段含义见下表 |
+| `stage` | `X1` \| `X2` \| `X3` \| `X4` \| `X5` \| `X6` | ❌ | 可选的实验目的标注，六段含义见下表 |
 | `claim_targeted` | `C` id 数组，可为 `[]` | ✅ | |
 | `alternative_targeted` | 字符串数组（例 `ALT-1`），可为 `[]` | ✅ | 该实验要排除的替代解释 |
 | `code_commit` | 字符串 | ✅ | provenance：代码版本 |
@@ -336,8 +336,8 @@ R0 Research Contract ─▶ R1 Research World Model ─▶ R2 Field Mapping
 | `known_flaws` | `F` id 数组，可为 `[]` | ✅ | V4 的引用点之二 |
 | `next_branches` | `X` id 数组，可为 `[]` | ✅ | |
 | `status` | `planned` \| `running` \| `done` \| `failed` | ✅ | 失败实验**必须**保留（spec §4） |
-| `preregistration` | 对象 或 `null` | 见 V21 | **结果冻结前**写下的「观察 → state delta」映射；R8 冻结、R9 执行、R13 逐条核 |
-| `result_at_state_version` | 整数 ≥ 0 或 `null` | ✅ | 结果写入时的 `state_version`；未产生结果为 `null`；**V21** |
+| `preregistration` | 对象 或 `null` | ❌ | **可选**的事前预测记录：冻结「观察 → state delta」映射。写了才查结构（`V21`） |
+| `result_at_state_version` | 整数 ≥ 0 或 `null` | 可选 | 结果写入时的 `state_version`；未产出结果就是 `null`。执行完成不等于分析完成，因此**不强制填写** |
 
 **`preregistration.outcomes[].criterion`（可选加性槽位，2026-10 CIE Phase 2 登记）**
 
@@ -404,19 +404,19 @@ completeness 判定**，旧项目因此不需要迁移。
    `outcome_mode` 与 `branch_rule`；事后追加分支规则的摘要必然不匹配（`PC4`）。
    旧格式摘要仅在预注册未声明 mode/rule 时继续被接受。
 
-**实验树六段（固定，`stage` 取值，逐字）：**
+**实验树六段（可选标注，不是权限分级）：**
 
 | `stage` | 含义 |
 |---|---|
 | `X1` | 可行性 / 健全性 |
 | `X2` | 基线校准 |
-| `X3` | **claim 判别实验** |
+| `X3` | claim 判别实验 |
 | `X4` | 机制 / 替代解释 |
 | `X5` | 边界 / regime 位移 |
 | `X6` | 复现 / 稳健性 |
 
-**硬规则：`X2` 只做基线校准，不允许承担 claim 判别**（防「调超参驱动」的结构性措施，spec §2.2）。
-需要判别 claim 的实验**必须**登记为 `X3`。
+**方法建议：** 基线校准（`X2`）与 claim 判别（`X3`）分开标注，能防「靠调超参冒充科研进展」。
+这条是科研纪律，**不是机械规则**。`stage` 缺省不影响任何实验的执行与登记。
 
 ### 3.6 `literature[]` — Literature Graph（`LIT<n>`）
 
@@ -496,14 +496,27 @@ completeness 判定**，旧项目因此不需要迁移。
 
 **结论：S1—S7 全部是硬违规（退出码 `3`）；任何一条未清零，state 不得作为下一阶段的输入。**
 
+**v3.0 变更（其余规则不改号、不改义）：**
+
+| 规则 | v3.0 行为 |
+|---|---|
+| `S3` | 不再要求 `experiments[].stage`。`stage` 是可选的实验目的标注 |
+| `S4` | `structural_signature` 缺失视为未提供，不违规。写了才查五键 |
+| `S6` | `reviews` / `decision` 缺失合法 |
+| `V11` / `V15` | **已删除**。不再有「X2 不得判别 claim」与「每个 live niche 必须有 elite」 |
+| `V21` | 不再要求 `preregistration`。写了才查结构 |
+| `V6` / `V7` / `V13` / `V14` / `V16` / `V17` / `V18` / `V19` / `V20` | **可选字段缺失视为未提供**，不报违规。`V20` 只在该 claim 已声明 `supported` / `partially-supported` / `contradicted` 时检查其引用证据的可信度层级 |
+
+**总原则：可选字段缺失是「没写」，不是「违规」。** 字段存在时才校验它的形状与取值。
+
 **规则表（与 `state_check.py` 的 `SHAPES` 逐字一致）：**
 
 | # | 规则（逐字） | 违规 | 典型反例 |
 |---|---|---|---|
 | S1 | 八类一等对象数组全部存在，且每个都是对象数组 | 形状 | 只写 `claims` 就交工；`"experiments": {}` |
 | S2 | 每条一等对象条目有非空字符串 id，且 id 在本数组内唯一 | 形状 | `"id": ""`；两个 `C1`；claim 写成 `"id": "Q1"` |
-| S3 | 冻结枚举字段必须存在且取值在枚举内（只查 V1—V24 未覆盖的枚举） | 形状 | `experiments[0].stage: "X9"`；`literature[0].relation: "sounds-good"`；`hypotheses[0]` 缺 `status` |
-| S4 | 每条 hypothesis 的 structural_signature 是对象，五键齐全，值为非负整数 | 形状 | 只写 `{"assumption_distance": 2}`；`"structural_signature": "flat"` |
+| S3 | 冻结枚举字段必须存在且取值在枚举内（只查 V1—V24 未覆盖的枚举） | 形状 | `literature[0].relation: "sounds-good"`；`hypotheses[0]` 缺 `status` |
+| S4 | 每条 hypothesis 的 structural_signature **存在时**是对象，五键齐全，值为非负整数 | 形状 | 只写 `{"assumption_distance": 2}`；`"structural_signature": "flat"` |
 | S5 | claims[].contract 存在时是对象，十个契约键齐全，类型正确 | 形状 | 契约只写 4 键；`expected_outcomes` 写成数组 |
 | S6 | reviews 存在时是对象数组，decision 存在时是对象；integrity_gate 取值在枚举内 | 形状 | `"reviews": {}`；`"decision": "continue"`；`integrity_gate: "maybe"` |
 | S7 | state_version 是非负整数 | 形状 | `"state_version": "0"`；`-1` |
@@ -526,16 +539,16 @@ S 只查**齐全 / 必填 / 类型 / 枚举 / 对象形状**；语义一致性�
 | `evidence[]` | `strength` | `partial` \| `strong` \| `weak` |
 | `assumptions[]` | `status` | `explicit` \| `tacit` |
 | `hypotheses[]` | `status` | `active` \| `elite` \| `archived` \| `killed` |
-| `experiments[]` | `stage` | `X1` \| `X2` \| `X3` \| `X4` \| `X5` \| `X6` |
 | `experiments[]` | `status` | `planned` \| `running` \| `done` \| `failed` |
 | `literature[]` | `relation` | `supports` \| `contradicts` \| `shares-assumption` \| `shares-structure` \| `solves-analogous-problem` \| `uses-same-theory` |
 | `uncertainties[]` | `importance` | `critical` \| `high` \| `medium` \| `low` |
 | `uncertainties[]` | `uncertainty` | `high` \| `medium` \| `low` |
 | `uncertainties[]` | `status` | `open` \| `closed` |
 
-### 4.1 引用完整性 V1—V24
+### 4.1 引用完整性 V1—V24（v3.0 起 V11 / V15 已删除）
 
 **结论：V1—V24 全部是硬违规；任何一条未清零，state 不得作为下一阶段的输入。**
+**V11 / V15 已在 v3.0 删除**，本文档与 `state_check.py` 都不再实现它们。原编号不复用。
 
 **规则表（规则文本逐字取自 spec §2.3；`state_check.py` 与该表一一对应）：**
 
@@ -546,23 +559,21 @@ S 只查**齐全 / 必填 / 类型 / 枚举 / 对象形状**；语义一致性�
 | V3 | 无任何 E 引用的 C 必须 status: ungrounded；有 E 却标 ungrounded 也是违规 | 硬 | 无证据的 `C3` 标 `supported`；有 `E1` 的 `C0` 标 `ungrounded` |
 | V4 | 每条 F 必须被至少一个 claims[].known_flaws 或 experiments[].known_flaws 引用 | 硬 | `F3` 只出现在 `failures[].referenced_by` 里，没有任何 `known_flaws` 指向它 |
 | V5 | epistemic_status ∈ 五值；Hypothesized / Unknown 的条目不得出现在 supporting_evidence | 硬 | `C0.supporting_evidence: ["E4"]`，而 `E4.epistemic_status: Hypothesized`；或写了 `"observed"`（大小写） |
-| V6 | 每条 H 的 `niche` 非空**且 ∈ 七个 QD 科学结构轴**（assumption-shift / formulation-shift / representation-shift / mechanism-shift / theory-shift / evaluation-shift / boundary-shift）—— **不得**用 R12 的叙事 preset `N1`—`N10` | 硬 | `"niche": ""`；`"niche": "N5"`（**叙事 preset 越界**）→ 应写 `"boundary-shift"`；**旧描述性 niche 名同样违规**（见 `deprecated-terms.txt`） |
-| V7 | U.cheapest_discriminating_test 必须指向存在的 X，或字面量 TBD | 硬 | 指向 `X18`，但 `experiments[]` 里没有 `X18`；或写「暂无」 |
+| V6 | 写了 `hypotheses[].niche` 时，必须**非空且 ∈ 七个 QD 科学结构轴**（assumption-shift / formulation-shift / representation-shift / mechanism-shift / theory-shift / evaluation-shift / boundary-shift）—— **不得**用 R12 的叙事 preset `N1`—`N10` | 硬 | `"niche": ""`；`"niche": "N5"`（**叙事 preset 越界**）→ 应写 `"boundary-shift"`；**旧描述性 niche 名同样违规**（见 `deprecated-terms.txt`） |
+| V7 | 写了 `U.cheapest_discriminating_test` 时必须指向存在的 X，或字面量 TBD | 硬 | 指向 `X18`，但 `experiments[]` 里没有 `X18`；或写「暂无」 |
 | V8 | X.parent 必须是存在的 X 或 null；树不得成环 | 硬 | `X7.parent: "X8"`、`X8.parent: "X7"`（互指成环）；或 `parent: "X99"` |
 | V9 | assurance[].kill_condition 非空，且 discriminating_test 指向存在的 X 或 TBD | 硬 | `"kill_condition": ""`；`discriminating_test` 指向未登记的实验 |
 | V10 | 每条 repairs[] 记录必须齐备 flaw / disposition / state_delta / closure | 硬 | 只写 `flaw` 与 `disposition`——未闭环；`closure` 写 `后续再看` |
-| V11 | stage == X2（基线校准）时 claim_targeted 必须为空数组，不得承担 claim 判别 | 硬 | `{"stage":"X2","claim_targeted":["C0"]}` |
 | V12 | status == failed 的 X 必须被某条 failures[].referenced_by 引用（失败不得消失） | 硬 | failed 实验没有对应 `F` |
-| V13 | hypotheses[].island ∈ {P1..P6, local}（默认开启 P1—P4，P5/P6 按需），但 **`P3` 不得出现**（P3 只产 typed intermediate，不产 candidate） | 硬 | `"island": "PX"`；`"island": "P3"` |
-| V14 | hypotheses[].generation 是非负整数 | 硬 | `"generation": "1"` / `-1` |
-| V15 | 每个 live niche（含 status ∈ {active, elite} 的候选）至少有一条 status: elite；全部 killed/archived 的 niche 不要求 elite | 硬 | `assumption-shift` 下全是 `active` |
-| V16 | hypotheses[].operator ∈ 十二算子之一；generation == 0 时必须与 island 一一对应 | 硬 | `{"island": "P2", "generation": 0, "operator": "reframe"}`；或 `"operator": "Reframe"`（大小写）；或空串 |
-| V17 | hypotheses[].parents 必须是数组，每个 id 存在且 generation 严格大于每个 parent（不得自指或成环） | 硬 | `"parents": ["H9"]` 但无 `H9`；`"parents": []` 而 `generation: 1`；`H3.parents: ["H4"]` 且 `H4.parents: ["H3"]` |
-| V18 | 每个一等对象的 validity.status ∈ {valid, stale, invalid, pending}；validity.reason 非空；since_state_version 是 ≤ state_version 的非负整数 | 硬 | 缺 `validity`；`"status": "ok"`；`"reason": ""`；`since_state_version: 7` 而 `state_version: 3` |
-| V19 | 一跳传播：若 A 依赖 B（A.depends_on 含 B，或 A 是 claim 且其 supporting_evidence / refuting_evidence 含 B）且 B.validity.status == invalid，则 A.validity.status 不得为 valid | 硬 | `E3.validity.status: "invalid"`，而 `C2.depends_on: ["E3"]` 且 `C2.validity.status: "valid"` |
+| V13 | 写了 `hypotheses[].island` 时必须 ∈ {P1..P6, local}（默认开启 P1—P4，P5/P6 按需），但 **`P3` 不得出现**（P3 只产 typed intermediate，不产 candidate） | 硬 | `"island": "PX"`；`"island": "P3"` |
+| V14 | 写了 `hypotheses[].generation` 时必须是非负整数 | 硬 | `"generation": "1"` / `-1` |
+| V16 | 写了 `hypotheses[].operator` 时必须 ∈ 十二算子之一；generation == 0 时必须与 island 一一对应 | 硬 | `{"island": "P2", "generation": 0, "operator": "reframe"}`；或 `"operator": "Reframe"`（大小写）；或空串 |
+| V17 | 写了 `hypotheses[].parents` 时必须是数组，每个 id 存在且 generation 严格大于每个 parent（不得自指或成环） | 硬 | `"parents": ["H9"]` 但无 `H9`；`"parents": []` 而 `generation: 1`；`H3.parents: ["H4"]` 且 `H4.parents: ["H3"]` |
+| V18 | 写了一等对象的 `validity` 时：`validity.status` ∈ {valid, stale, invalid, pending}；`validity.reason` 非空；`since_state_version` 是 ≤ `state_version` 的非负整数 | 硬 | `"status": "ok"`；`"reason": ""`；`since_state_version: 7` 而 `state_version: 3` |
+| V19 | 一跳传播（仅在 A 写了 `validity` 时判）：若 A 依赖 B（A.depends_on 含 B，或 A 是 claim 且其 supporting_evidence / refuting_evidence 含 B）且 B.validity.status == invalid，则 A.validity.status 不得为 valid | 硬 | `E3.validity.status: "invalid"`，而 `C2.depends_on: ["E3"]` 且 `C2.validity.status: "valid"` |
 | V20 | claims[].status ∈ {partially-supported, supported, contradicted} 时，需有 evidence[].verification_tier 达阈值（partially-supported ≥ T1，其余 ≥ T2） | 硬 | `C0.status: "supported"`，而其支持证据全是 `T0`（LLM 自评）；或证据缺 `verification_tier` |
-| V21 | status ∈ {running, done, failed} 的 experiments[] 必须存在 preregistration；done/failed 时 frozen_at_state_version ≤ result_at_state_version | 硬 | `X12` 已 `done` 却无 `preregistration`；或 `frozen_at_state_version: 5 > result_at_state_version: 4`；或 `op: "improve"` 越界 |
-| V22 | claims[].status ∈ {killed, contradicted} 时必须被至少一条 repairs[] 覆盖（该条 repairs[].targets 含此 claim 的 id，且 disposition ∈ 五值） | 硬 | `C5.status: "killed"` 而没有任何 `repairs[].targets` 含 `C5`——**决策层无权改 claim 真值**（SKILL §1.7） |
+| V21 | 写了 `preregistration` 时校验其结构：`frozen_at_state_version` 是非负整数、`outcomes` 是数组、`outcomes[].update[].op` ∈ 七值；done/failed 时 `frozen_at_state_version` ≤ `result_at_state_version`。**不要求存在** preregistration | 硬 | `frozen_at_state_version: "5"`；`outcomes` 不是数组；`op: "improve"` 越界；`frozen_at_state_version: 5 > result_at_state_version: 4` |
+| V22 | claims[].status ∈ {killed, contradicted} 时必须被至少一条 repairs[] 覆盖（该条 repairs[].targets 含此 claim 的 id，且 disposition ∈ 五值） | 硬 | `C5.status: "killed"` 而没有任何 `repairs[].targets` 含 `C5`——**决策层无权改 claim 真值**（SKILL §1 第 6 条） |
 | V23 | reviews[].integrity_gate == "fail" 时必须存在以 source_review 关联该 review id 的 repairs[]（disposition ∈ 五值）或 failures[]（kind ∈ 六值） | 硬 | `integrity_gate: "fail"`，而 `repairs[]` 与 `failures[]` 都没有对应记录——**Gate 不是 warning** |
 | V24 | decision.verdict 存在时必须是 continue / pivot / archive / submit 之一 | 硬 | `"verdict": "banana"`，或空串 |
 
@@ -602,10 +613,8 @@ S 只查**齐全 / 必填 / 类型 / 枚举 / 对象形状**；语义一致性�
 3. V3 的判定是**双向**的：漏标 `ungrounded` 与错标 `ungrounded` 都是硬违规。
 4. 校验器报的是**字段与 ID**，不是措辞。措辞等级一律查 [evidence-policy.md](evidence-policy.md) §1 / §3，
    **不得**用 state 里的 `epistemic_status` 直接充当「已核实」。
-5. **V15 的 live niche 口径（唯一解释，不得各自发挥）：** **live niche = 至少存在一个
-   `status ∈ {active, elite}` 的候选**。每个 live niche 至少保留一条 `elite`。
-   **候选全部 `killed` / `archived` 的 niche 合法为空** —— 不要求重新制造 elite，
-   也不阻止 R14 `archive`。**不得**把它读成「每个**出现过的** niche 都要有 elite」。
+5. **elite 与 niche 不再是强制结构（v3.0）。** 原 `V15` 已删除：不再要求每个 live niche
+   保留一条 `elite`。QD archive 里想维护 elite 归属就维护，不维护也不违规。
 
 ---
 
@@ -619,11 +628,11 @@ S 只查**齐全 / 必填 / 类型 / 枚举 / 对象形状**；语义一致性�
 2. **每个写 `failures[]` 的阶段（R6 / R7 / R9 / R13）同时负 `known_flaws` 义务**：
    把新 `F` 的 id 挂到对应 `claims[].known_flaws` 或 `experiments[].known_flaws`。
    —— 否则 V4 会在**这些阶段自己的收工检查**上报错，而写表又不授权它改 `known_flaws`。
-   （挂 `known_flaws` **不是**改 `claims[].status`，不与 §1.6 冲突。）
+   （挂 `known_flaws` **不是**改 `claims[].status`，不与本节冲突。）
 
 3. **`claims[].status` 的变更分两类：** **升级**（`ungrounded` → `partially-supported` / `supported`）
    由 **R8** 按证据驱动执行；**降级与否决**（`contradicted` / `killed`）**只能经 R10**。
-   这条与 SKILL §1.6 的「默认只能经 R10」互为例外关系 —— 八处提及该禁令的地方都已回指本条。
+   这条与 SKILL §1 第 6 条的「默认只能经 R10」互为例外关系 —— 八处提及该禁令的地方都已回指本条。
 
    **R8 检测到 ≥ `T2` 反驳证据时的唯一合法动作：**
 
@@ -659,7 +668,7 @@ S 只查**齐全 / 必填 / 类型 / 枚举 / 对象形状**；语义一致性�
 | **R5** Co-evolving Retrieval | `hypotheses` | `literature` / `evidence`(kind=literature) | `phase-r2-r5-field-mapping-retrieval.md` |
 | **R6** | `hypotheses` / `uncertainties` / `failures` | `hypotheses[].generation` / `hypotheses[].status` / `hypotheses[].operator` / `hypotheses[].parents` / `failures` / `known_flaws`（把新 `F` 挂上） | `phase-r3-r6-discovery.md` |
 | **R7** | `claims` / `evidence` / `assumptions` / `hypotheses` | `assurance` / `failures` / `uncertainties` / `known_flaws`（把新 `F` 挂上） | `phase-r7-r10-r13-assurance-repair-review.md` |
-| **R8** Evidence Contract | `claims` / `evidence` / `assurance` | `claims[].contract` / `claims[].status`（**仅证据驱动的单向升级**：`ungrounded` → `partially-supported` / `supported`） / `evidence` / `claims[].supporting_evidence` / `refuting_evidence` / `uncertainties` / `experiments`（**创建 `planned` 条目 + 冻结 `preregistration`**） | `phase-r8-evidence-contract.md` |
+| **R8** Evidence Contract | `claims` / `evidence` / `assurance` | `claims[].contract` / `claims[].status`（**仅证据驱动的单向升级**：`ungrounded` → `partially-supported` / `supported`） / `evidence` / `claims[].supporting_evidence` / `refuting_evidence` / `uncertainties` / `experiments`（**创建 `planned` 条目；预注册是可选的预测记录**） | `phase-r8-evidence-contract.md` |
 | **R9** | `uncertainties`(critical, high 且 high) / `claims` | `experiments`（**执行**）/ `experiments[].status` / `experiments[].result_at_state_version` / `assurance[].discriminating_test` / `failures` / `known_flaws`（把新 `F` 挂上） | `phase-r9-r11-experiment-loop.md` |
 | **R10** Metacognitive Repair | 全 state + artifact | `repairs` + **执行 `state_delta`** | `phase-r9-r11-experiment-loop.md` |
 | **R11** Update World Model | 全 state | 归并去重 + **失效传播至不动点** + `state_version` +1 + 跑 `state_check.py` | `phase-r9-r11-experiment-loop.md` |
@@ -667,7 +676,7 @@ S 只查**齐全 / 必填 / 类型 / 枚举 / 对象形状**；语义一致性�
 | **R13** | 全 state + artifact | `reviews` / `failures` / `experiments[].unexpected` / `known_flaws`（把新 `F` 挂上）；缺口**必须**交 R10 | `phase-r7-r10-r13-assurance-repair-review.md` |
 | **R14** Decision | 全 state + 未闭环 `repairs` | `decision` / `repairs[].closure` / `uncertainties[].status` / `hypotheses[].status`（**不含 `claims[].status`** —— `killed` 只能经 R10） | `../SKILL.md` §4「R13 / R14」 |
 
-> **补充说明（不参与逐字比对）：** 上表读/写列与 `SKILL.md` §0、各 `phase-*.md` 的
+> **补充说明（不参与逐字比对）：** 上表读/写列与 `SKILL.md` §5、各 `phase-*.md` 的
 > 「读 / 写 World Model」表**必须逐字相同**；下面保留各阶段的细节语义，供执行时理解，
 > **不得**把它当成第二套口径。
 >
@@ -706,7 +715,7 @@ S 只查**齐全 / 必填 / 类型 / 枚举 / 对象形状**；语义一致性�
 4. **认识论权限边界（硬 invariant）。** **R14 能杀研究分支，不能杀真理主张** ——
    `claims[].status` **只能**经 R8（证据驱动）或 R10（`state_delta`）改变；
    **R14 的写集合永不含 `claims[].status`**。停一个 hypothesis / 停一条路线是**资源决策**，
-   不是**真值判决**。完整定义见 [../SKILL.md](../SKILL.md) §1.7。
+   不是**真值判决**。完整定义见 [../SKILL.md](../SKILL.md) §1 与 §4。
 
 **维护更新 ≠ 科学更新（新增，不改既有写表）：**
 
@@ -722,7 +731,7 @@ S 只查**齐全 / 必填 / 类型 / 枚举 / 对象形状**；语义一致性�
 
 ## 6. 与既有权威文件的接口
 
-**结论：本文件只管 state；claim 语义、措辞等级、落盘路径、评分与门禁各自由既有权威文件定义，本文件只定义接口。**
+**结论：本文件只管 state；claim 语义、措辞等级、落盘路径、评分与投稿就绪判定各自由既有权威文件定义，本文件只定义接口。**
 
 | 既有权威文件 | 管什么 | 与 state 的接口（**不得**越界重复定义） |
 |---|---|---|
@@ -730,9 +739,9 @@ S 只查**齐全 / 必填 / 类型 / 枚举 / 对象形状**；语义一致性�
 | [evidence-policy.md](evidence-policy.md) §1 / §3 | 五级措辞等级与 ↔ `epistemic_status` 映射 | `evidence[].epistemic_status` 五值 ↔ 措辞等级**一律**查该文件 §3；state **不得**新增措辞等级，**不得**让 `Supported` 直接等于「已核实」 |
 | [narrative-patterns.md](narrative-patterns.md) §4 | 迁移举证等级 `L1 / L2 / L3` | 与 `literature[].id` **无关**；该等级**不得**占用 `LIT` 之外的 `L` 前缀（§2.1） |
 | [literature-policy.md](literature-policy.md) §3.2 | 检索尽职调查等级 `L1 / L2 / L3` | 同上：检索等级写进项目文档与检索记录，**不写进** `literature[]` 的 ID |
-| [scoring-policy.md](scoring-policy.md) §3 / §4 | `G1—G5` 门禁、六维排序 | 门禁与排序**读** state：`claims[].supporting_evidence`（`G1`）、`literature[].relation` 与最近前作（`G2`）、`evidence[].epistemic_status`（`G4`）、`hypotheses[].niche` / `experiments[].stage`（实验设计质量）。**state 只存事实与状态，不存评分**；门禁 `fail` 的后果**必须**回写成 `repairs[]` / `claims[].status` / `failures[]`，**不得**只停留在评分表里 |
+| [scoring-policy.md](scoring-policy.md) §3 / §4 | `G1—G5` 投稿就绪判定、六维排序 | 判定与排序**读** state：`claims[].supporting_evidence`（`G1`）、`literature[].relation` 与最近前作（`G2`）、`evidence[].epistemic_status`（`G4`）、`hypotheses[].niche`（实验设计质量）。**state 只存事实与状态，不存评分**；判 `fail` 的后果**必须**回写成 `repairs[]` / `claims[].status` / `failures[]`，**不得**只停留在评分表里 |
 | [project-layout.md](project-layout.md) §6（落盘三档）/ §3.1（正文禁令） | 落盘路径与「什么不得贴进正文」 | 机器状态 → `.research-lifecycle-protocol/routes/<R>/research-state.json`（**常驻、就地覆盖**：每轮只保留一份当前 state；过程快照若需要，放 `.research-lifecycle-protocol/routes/<R>/` 下的中间产物档）。交付物仍在 `routes/<R>/docs/`；**不得**把 state / 原始 JSON 贴进正文（该文件 §3.1 的既有禁令） |
-| [../SKILL.md](../SKILL.md) §1.6（本轮新增） | 「critical flaw ⇒ state change」不变量 | 本文件 §1 硬规则 2 与 §3.9 是它的执行细则；两处措辞**必须**一致 |
+| [../SKILL.md](../SKILL.md) §1 第 6 条 | 「critical flaw ⇒ state change」不变量 | 本文件 §1 硬规则 2 与 §3.9 是它的执行细则；两处措辞**必须**一致 |
 | [../scripts/state_check.py](../scripts/state_check.py) | S1—S7 与 V1—V24 的机械强制 | §4.0 / §4.1 的规则表是该脚本的契约；命令、`--json`、退出码以脚本 `--help` 为准 |
 | [../templates/research-state.template.json](../templates/research-state.template.json) | state 骨架与示例条目 | 模板**必须**通过 S1—S7 与 V1—V24（spec §7 验收）；模板里的占位值**不得**被当作真实实验结论引用 |
 
@@ -752,7 +761,7 @@ S 只查**齐全 / 必填 / 类型 / 枚举 / 对象形状**；语义一致性�
 | 字段 | 必填 | 说明 |
 |---|---|---|
 | `goal` | ✅ | 用户研究目标**原话**，不得替其改写 |
-| `primary_anchor` | ✅ | 锚点枚举（英文原样），见 `../SKILL.md` §0.1 |
+| `primary_anchor` | ✅ | 锚点枚举（英文原样），见 `../SKILL.md` §1 第 7 条 |
 | `constraints` | ❌ | 时间 / 算力 / 数据 / 伦理合规 |
 | `resources` | ❌ | 已有代码、数据、模型、合作者 |
 | `provisional_anchor_rationale` | ✅ | 为什么现在先按这个锚点走（给 R1 的 Anchor Eligibility 复核用） |
@@ -848,56 +857,27 @@ S 只查**齐全 / 必填 / 类型 / 枚举 / 对象形状**；语义一致性�
 > 高风险范式类候选按**实际改写的对象**取 `formulation-shift`（改写问题表述）或 `boundary-shift`（改写边界 / 反例）。
 
 
-### 3.13 Evidence Outcome Analysis additive fields
+### 3.13 历史槽位与失败记忆
 
-R9.O 是结果收集与 R10/R11 之间的内部能力，不新增一等对象或 R 阶段编号。
-`contract.outcome_policy` 冻结项目 replication 标准；`experiments[].outcome_analysis` 保存
-packet、逐目标 analysis、独立 audit、历史 context 和 state delta receipt。
-`claims/hypotheses[].scoped_outcomes` 与 `outcome_status` 表示科学支持，不替换既有
-claim lifecycle 或 QD 枚举。`hypotheses[].scientific_scope` 与 `central` 在执行前声明。
-`failures[].negative_knowledge`、`stop_rules` 与 `failure_attributions` 属于科学 Failure Memory。
-`uncertainties[]` 继续承载 open questions；next actions 随 receipt 存储，调度统计仍在 telemetry。
+**v3.0 删除了两个扩展层：** outcome gate（原 `EO1`）与 execution carriers（原 `EX1`）。
+`state_check.py` 不再校验这些字段，规则号 `EO1` / `EX1` 不复用。历史里已有的值原样保留，
+**不做有损转换**。新实验不写它们，缺失也不算违规。
 
-完整字段、生产者、消费者和迁移规则见 [outcome contract](evidence-outcome-contract.md)。
-原 S1—S7 / V1—V24 不改号、不改义。启用 policy 后增加 EO1 outcome gate，
-每个 done/failed 结果必须有可回溯 receipt。没有 policy 的旧 state 保持兼容，不能据此
-声称旧结果已经完成分析。新项目启用 policy；已有项目显式回填，不虚构缺失日志。
+| 历史字段 | 现在的状态 |
+|---|---|
+| `contract.outcome_policy` | 历史字段。复制标准不再靠它冻结 |
+| `experiments[].outcome_analysis` | 历史字段。`prediction_compare.py` 仍会读它做 insight 认证与证据资格判定，那些是科学判定，不是执行许可 |
+| `experiments[].execution_protocol` | 历史字段。不再有 identifying design 的登记要求 |
+| `experiments[].execution_records` / `reissue_authorization` | 历史字段。不再有派发记录与人工重签 |
+| `experiments[].result_pending` | 历史字段。执行完成与科学分析完成的区分改用运行状态与文档表达 |
 
-R9 只产 proposal。R10/R11 应用通过独立 audit 的副本，保留有效负证据与无效执行的区别，
-局部否证不改全局 claim，记录 immutable 历史后运行 state_check。Assurance 通过后才可
-释放逐目标实验决定。R14 四值与项目锚点授权纪律不变，R12 不得反向覆盖负证据。
+**失败记忆（科学侧，可选）。** `failures[]` 是长期记忆：记清哪个方向、什么条件、因为什么失败。
+`failures[].negative_knowledge` 与 `failures[].stop_rules` 可以继续写，作用变成**给下一个实验
+提供前车之鉴**，不再是执行拦截器。写了就让下一个实验读它，避免重复同一个失败。
 
-## Additive execution/diagnosis carriers (EX1)
+**范围声明（可选）。** `hypotheses[].scientific_scope` 与 `central` 用于声明一个假设覆盖多大
+范围、是否为中心假设。参考
+[phase-r8-evidence-contract.md](phase-r8-evidence-contract.md) 与
+[claim-first-policy.md](claim-first-policy.md)。
 
-The [execution contract](execution-identifiability.md) is authoritative for PEIG
-and AALG. Preserve all eight collections, R0–R14 and existing S/V/EO rules.
-
-| Existing carrier | Additive field | Writer and meaning |
-|---|---|---|
-| `assurance[]` | `id`, `target`, `severity`, `risk_type` | R7 attack identity and affected scope |
-| `uncertainties[]` | `target`, `risk_type` | R7/R8 explicit high/critical scientific risk |
-| `experiments[]` | `execution_protocol` | R8 prospective identifying design, permission class and review |
-| `experiments[]` | `execution_records`（旧值 `execution_record` 仍可读） | R9 retained managed launch records, one per dispatch; R9.O checks them |
-| `experiments[]` | `reissue_authorization` | Human authorization: `kind: reissue` (bounded repeat dispatch / extra compute) or `kind: override` (`clear` names any gate codes; `targets` for `MISSING_EIG`; `permanent: true` omits `expires_at`); `source` quotes the instruction; never part of the design digest |
-| `experiments[]` | `execution_records[].provenance` | `legacy_unverified` quarantines a record the ledger cannot authenticate: skipped by the route scan, refused as the backing of a new result |
-| `repairs[]` | `diagnostic_protocol` | R10 decision-bearing diagnostic proposal; Scheduler consumes AALG |
-| `evidence[]` | `diagnostic_observation` | R9/R11 source-bound independent observation: kind/location/content/digest |
-
-Each entry of `execution_records` is exactly receipt/launch_seal/dry_run (a dispatch may
-also carry the `arm` it ran). A dry run is telemetry; it cannot populate a
-running/done scientific experiment. A `planned` experiment carries none; a
-`done`/`failed` experiment carries at least one; a `running` experiment may carry
-none yet (issued, not launched). EX1 checks schema and
-content projection against the immutable receipt, not a local signing key. The
-managed runner and outcome CLI additionally authenticate issuance/consumption
-against the route ledger. Library callers must explicitly call
-`experiment_execute.verify_result_execution` before accepting managed result
-packets. Pure in-memory state checks cannot authenticate a local signing key.
-No retrospective PASS for legacy states. Schema-complete but scientifically incomplete planned designs may remain
-in state, but issue/run fail closed. Hypothesis-generating observations cannot
-independently confirm the new explanation. Post-hoc diagnoses are exploratory.
-
-Counters, policy and receipt registry are route telemetry at `.execution/` beside
-scheduler.json. Never cite them as scientific evidence. The scheduler schema is
-[../schemas/scheduler.schema.json](../schemas/scheduler.schema.json). No new state
-collection or R10/R14 enum is introduced.
+**不新增 state 集合。** R10 / R14 的枚举不变，`claims[].status` 的迁移纪律不变。

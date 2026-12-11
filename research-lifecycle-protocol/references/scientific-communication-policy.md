@@ -8,7 +8,7 @@
 >
 > 相关文件：[operational-autonomy-policy.md](operational-autonomy-policy.md)、
 > [evidence-policy.md](evidence-policy.md)、[writing-policy.md](writing-policy.md)、
-> [invocation-prompts.md](invocation-prompts.md)、[scheduler-policy.md](scheduler-policy.md)。
+> [invocation-prompts.md](invocation-prompts.md)、[phase-r9-r11-experiment-loop.md](phase-r9-r11-experiment-loop.md)。
 
 ## 0. 默认目标
 

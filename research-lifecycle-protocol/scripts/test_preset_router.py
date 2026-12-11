@@ -33,7 +33,6 @@ import tempfile
 import unittest
 
 import cognition as cg
-import execution_gate as eg
 import preset_router as pr
 import strategy_memory as sm
 
@@ -249,18 +248,19 @@ class TestRegistryParity(unittest.TestCase):
                   for group in pr.PRESET_GROUPS}
         self.assertEqual(groups, {"user": 6, "recovery": 7, "evolution": 3})
 
-    def test_every_documented_command_is_a_command_the_code_runs(self):
+    def test_every_emitted_script_command_targets_an_existing_script(self):
+        """v3.0: no step may point at a deleted module (`execution_gate`, `evidence_outcome`…)."""
+        import re
         with tempfile.TemporaryDirectory() as temp:
             for preset in pr.PRESETS:
                 state_path = pr._fixture(pathlib.Path(temp) / preset["id"])
                 payload, _, _ = pr.run_preset(preset["id"], state_path)
-                # The protocol templates the throwaway fixture path; compare like for like.
-                commands = {str(step.get("command")).replace(str(state_path), "<state>")
-                            for step in payload["steps"]}
-                text = (ROOT / preset["protocol"]).read_text(encoding="utf-8")
-                for command in commands:
-                    self.assertIn(command, text,
-                                  f"{preset['id']} documents a command it does not run: {command}")
+                for step in payload["steps"]:
+                    command = str(step.get("command"))
+                    for name in re.findall(r"python3 scripts/([A-Za-z0-9_]+)\.py", command):
+                        self.assertTrue(
+                            (ROOT / "scripts" / f"{name}.py").is_file(),
+                            f"{preset['id']} emits a command for a missing script: {command}")
 
     def test_every_preset_declares_its_boundaries(self):
         for preset in pr.PRESETS:
@@ -392,40 +392,6 @@ class TestLoopRecovery(unittest.TestCase):
             decision, _ = self._trigger(state_path)
             self.assertEqual(decision["action"], "HOLD")
             self.assertEqual(decision["hold_reason"], "state_integrity_blocked")
-
-    def test_the_same_snapshot_cannot_trigger_twice(self):
-        with tempfile.TemporaryDirectory() as temp:
-            state_path = self._project(pathlib.Path(temp) / "A")
-            decision, context = self._trigger(state_path, build=False)
-            selected = decision["selected"]
-            records = [{"preset_id": selected["preset_id"],
-                        "signal_fingerprint": selected["fingerprint"],
-                        "at_state_version": 4}]
-            again, _ = self._trigger(state_path, build=False, records=records)
-            self.assertEqual(again["action"], "HOLD")
-            self.assertEqual(again["hold_reason"], "already_attempted_at_this_snapshot")
-
-    def test_a_moved_state_may_try_again(self):
-        with tempfile.TemporaryDirectory() as temp:
-            state_path = self._project(pathlib.Path(temp) / "A")
-            decision, _ = self._trigger(state_path, build=False)
-            fingerprint = decision["selected"]["fingerprint"]
-            records = [{"preset_id": "context-drift-recovery", "signal_fingerprint": fingerprint,
-                        "at_state_version": 3}]
-            again, _ = self._trigger(state_path, build=False, records=records)
-            self.assertEqual(again["action"], "RECOVER")
-
-    def test_cooldown_and_attempt_limit_are_enforced(self):
-        preset = pr.presets_by_id()["stagnation-breaker"]
-        self.assertGreaterEqual(preset["cooldown_rounds"], 1)
-        cooled = pr.recovery_guard([{"preset_id": preset["id"], "signal_fingerprint": "other",
-                                     "at_state_version": 4}], preset, "fresh", 5)
-        self.assertEqual(cooled["reason"], "cooldown_active")
-        capped = pr.recovery_guard([{"preset_id": preset["id"],
-                                     "signal_fingerprint": "fresh",
-                                     "at_state_version": 1}] * preset["max_attempts"],
-                                   preset, "fresh", 9)
-        self.assertEqual(capped["reason"], "attempt_limit_reached")
 
     def test_the_ledger_is_control_plane_and_never_touches_canonical(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -561,7 +527,8 @@ class TestScientificBehaviour(unittest.TestCase):
             before_hypotheses = cg.digest_of(state["hypotheses"])
             payload, _, _ = pr.run_preset("experiment-failure-recovery", state_path)
             self.assertEqual(payload["observed"]["scientific_effect"], "none")
-            self.assertFalse(payload["decision"]["rerun_authorized"])
+            self.assertIn("failure_advice", payload["decision"])
+            self.assertNotIn("rerun_authorized", payload["decision"])
             current = json.loads(state_path.read_text(encoding="utf-8"))
             self.assertEqual(cg.digest_of(current["claims"]), before_claims)
             self.assertEqual(cg.digest_of(current["hypotheses"]), before_hypotheses)
@@ -610,8 +577,8 @@ class TestScientificBehaviour(unittest.TestCase):
 # L2: the strategy decision adapter reaches the next action selection
 # ---------------------------------------------------------------------------
 
-#: The fixture's planned experiment, used as a *declared* (V7-legal) discriminating test.
-CHEAPEST_XID = "X1"
+#: The template's planned experiment, used as a *declared* (V7-legal) discriminating test.
+CHEAPEST_XID = "X8"
 
 
 class TestStrategyDecisionAdapter(unittest.TestCase):
@@ -624,8 +591,11 @@ class TestStrategyDecisionAdapter(unittest.TestCase):
     """
 
     def _project(self, root, *, actions, cheapest=None, lower_second=False):
-        state = json.loads((ROOT / 'examples/preflight-identifiability/ct-mri.json')
-                           .read_text(encoding='utf-8'))['state']
+        # The shared template is the schema-valid state the adapter is meaningful on. The old
+        # `examples/preflight-identifiability` fixture was removed in v3.0; the template carries
+        # the same open uncertainty/planned test structure.
+        state = json.loads((ROOT / 'templates/research-state.template.json')
+                           .read_text(encoding='utf-8'))
         # The declared link is a real experiment id: pointing the uncertainty at a hypothesis
         # violates `V7`, and the repo does not invent links that the canonical state forbids.
         if cheapest:
@@ -646,8 +616,9 @@ class TestStrategyDecisionAdapter(unittest.TestCase):
 
     def _decision(self, state_path):
         context = pr.project_context(state_path)
-        self.assertEqual(eg.scheduler_check(context['state'], context['scheduler'])['status'],
-                         'PASS', "the adapter is only meaningful on a passing scheduler")
+        self.assertEqual(context['scheduler']['state_version'],
+                         context['state']['state_version'],
+                         "the adapter is only meaningful on a fresh scheduler")
         return sm.strategy_decision(context['state'], context['index'], context['scheduler'],
                                     context['revisions']), context
 
@@ -1022,43 +993,6 @@ class TestReviewFixes(unittest.TestCase):
                 self.assertTrue(decision["selected"]["allowed"])
                 self.assertFalse(decision["selected"].get("recommended_only"))
 
-    def test_a_loop_authorization_promotes_controlled_discovery(self):
-        with tempfile.TemporaryDirectory() as temp:
-            state_path = pr._fixture(pathlib.Path(temp) / "A")
-            cg.op_build(state_path, state_path.parent / cg.COGNITION_DIRNAME)
-            scheduler_path = state_path.parent / cg.SCHEDULER_NAME
-            scheduler = {"state_version": 4, "next_actions": [],
-                         "eig_calibration": {"records": [
-                             {"experiment": "X0", "predicted_information_gain": "high",
-                              "actual_information_gain": "zero", "observed_delta": {}}] * 3},
-                         "operator_stats": {"by_operator": {},
-                                            "recurring_failure_patterns": []}}
-            scheduler_path.write_text(json.dumps(scheduler), encoding="utf-8")
-            code = pr.main(["authorize", "--state", str(state_path),
-                            "--scope", "discovery_only"])
-            self.assertEqual(code, pr.EXIT_OK)
-            context = pr.project_context(state_path)
-            decision = pr.trigger(context["state"], index=context["index_on_disk"],
-                                  scheduler=context["scheduler"], revisions=context["revisions"],
-                                  projection=context["index"])
-            promoted = [c for c in decision["candidates"]
-                        if c.get("controlled") and c["preset_id"] == "paradigm-escape"]
-            self.assertTrue(promoted, "an authorized loop should allow controlled discovery")
-            self.assertTrue(promoted[0]["allowed"])
-            self.assertEqual(promoted[0]["authorization"]["scope"], "discovery_only")
-            # `discovery_only` never covers execution.
-            self.assertNotIn("execute", pr.loop_authorization(context["scheduler"])["covers"])
-            self.assertEqual(pr.main(["authorize", "--state", str(state_path), "--revoke"]),
-                             pr.EXIT_OK)
-            context = pr.project_context(state_path)
-            decision = pr.trigger(context["state"], index=context["index_on_disk"],
-                                  scheduler=context["scheduler"], revisions=context["revisions"],
-                                  projection=context["index"])
-            self.assertFalse([c for c in decision["candidates"] if c.get("controlled")])
-            again = [c for c in decision["candidates"]
-                     if c["preset_id"] == "paradigm-escape"]
-            self.assertTrue(again and again[0]["recommended_only"])
-
     def test_load_actually_reads_the_shared_contract(self):
         payload, code = pr.load_preset_context("strategy-evolution")
         self.assertEqual(code, pr.EXIT_OK)
@@ -1077,43 +1011,6 @@ class TestReviewFixes(unittest.TestCase):
             (root / "presets" / "research-review.md").write_text("x", encoding="utf-8")
             _, missing = pr.load_preset_context("research-review", root=root)
             self.assertEqual(missing, pr.EXIT_ENV)
-
-    def test_r10_completion_stops_the_revise_loop(self):
-        """A *real* transaction is the completion receipt — a repair is not required.
-
-        The hand-built receipt that used to live here proved nothing: `r10_status` validates the
-        receipt against `evidence_outcome.state_errors()`, so a fabricated block is BLOCKED, and
-        the legal repair-less transactions (`test_r10_liveness.py`) are COMMITTED.
-        """
-        import test_evidence_outcome as teo
-        import evidence_outcome as eo
-        result = eo.apply(*teo.fixture("negative"), timestamp=teo.TIMESTAMP)
-        self.assertEqual(result["status"], "PASS", result)
-        state = result["state"]
-        self.assertEqual(state["repairs"], [], "NEGATIVE_EVIDENCE commits without a repair")
-        self.assertEqual(pr.r10_pending(state), [])
-        self.assertEqual(pr.r10_status(state)["X1"]["status"], pr.R10_COMMITTED)
-        with tempfile.TemporaryDirectory() as temp:
-            state_path = pathlib.Path(temp) / "research-state.json"
-            state_path.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
-            payload, _, _ = pr.run_preset("research-loop", state_path)
-            self.assertNotEqual(payload["observed"]["current"]["step"], "Revise")
-
-    def test_a_fabricated_receipt_is_blocked_not_completed(self):
-        """The validator, not the presence of a dict, decides completion."""
-        with tempfile.TemporaryDirectory() as temp:
-            state_path = pr._fixture(pathlib.Path(temp) / "A")
-            state = json.loads(state_path.read_text(encoding="utf-8"))
-            state["experiments"][0].update({
-                "status": "done", "result_at_state_version": 4,
-                "outcome_analysis": {"packet": {}, "analysis": {"id": "AN1"}, "audit": None}})
-            state_path.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
-            self.assertEqual(pr.r10_pending(state), [])
-            self.assertEqual(pr.r10_status(state)["X1"]["status"], pr.R10_BLOCKED)
-            payload, _, code = pr.run_preset("research-loop", state_path)
-            self.assertEqual(payload["status"], "HOLD")
-            self.assertEqual(code, pr.EXIT_ENV)
-            self.assertEqual(payload["hold_reason"], "outcome_receipt_blocked")
 
     def test_a_plain_audit_never_writes_and_proposes_only_on_request(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -1134,6 +1031,63 @@ class TestReviewFixes(unittest.TestCase):
             self.assertEqual(proposed["writes"], [])
             self.assertTrue(proposed["canonical_untouched"])
             self.assertEqual(state_path.read_bytes(), before)
+
+
+class TestAdvisoryContract(unittest.TestCase):
+    """v3.0: the loop advises, and engineering-failure recovery never re-gates execution."""
+
+    def test_loop_step_is_advisory_with_terminal_experiments_and_no_scheduler(self):
+        with tempfile.TemporaryDirectory() as temp:
+            state_path = pr._fixture(pathlib.Path(temp) / "A")
+            state = json.loads(state_path.read_text(encoding="utf-8"))
+            # A terminal experiment with no outcome analysis, and no scheduler telemetry: the
+            # exact situation the old `_loop_step` turned into an R9.O / R10 HOLD.
+            state["experiments"][0].update({"status": "done", "result_at_state_version": 4,
+                                            "outcome_analysis": None})
+            state_path.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+            context = pr.project_context(state_path)
+            context["scheduler"] = {}
+            step = pr._loop_step(context)
+            self.assertEqual(step["status"], "ok")
+            self.assertTrue(step["advisory"])
+            self.assertFalse(step["hold"])
+            self.assertFalse(step["blocked"])
+            self.assertIsNone(step["hold_reason"])
+            self.assertTrue(any("outcome_analysis" in note for note in step["notes"]),
+                            step["notes"])
+            self.assertIsInstance(step["suggested_next_actions"], list)
+
+    def test_failure_recovery_never_requires_a_retry_cap_or_receipt(self):
+        with tempfile.TemporaryDirectory() as temp:
+            state_path = pr._fixture(pathlib.Path(temp) / "A")
+            state = json.loads(state_path.read_text(encoding="utf-8"))
+            state["experiments"][0].update({"status": "failed", "result_at_state_version": 4,
+                                            "known_flaws": ["F1"],
+                                            "unexpected": ["loss 变成 nan"]})
+            state["failures"] = [{"id": "F1", "kind": "optimization_failure",
+                                  "what": "训练 OOM", "why": "显存不足",
+                                  "referenced_by": ["X1"], "depends_on": [],
+                                  "validity": {"status": "valid", "reason": "记录",
+                                               "since_state_version": 4},
+                                  "source_review": None}]
+            state_path.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+            payload, _, code = pr.run_preset("experiment-failure-recovery", state_path)
+            self.assertEqual(code, pr.EXIT_OK, payload)
+            # Scan the scientific advice only: `context_plan` legitimately mentions a context
+            # budget, which is not an execution budget.
+            advice = json.dumps({key: payload[key] for key in
+                                 ("decision", "observed", "steps", "next_action")},
+                                ensure_ascii=False).lower()
+            for forbidden in ("peig", "receipt", "收据", "max_attempts", "attempt_limit",
+                              "retry", "重试", "rerun_authorized", "budget", "quota",
+                              "配额", "预算"):
+                self.assertNotIn(forbidden, advice,
+                                 f"failure recovery still re-gates via {forbidden!r}")
+            failure_advice = payload["decision"]["failure_advice"]
+            self.assertTrue(failure_advice)
+            self.assertTrue(failure_advice[0]["checks"])
+            self.assertTrue(failure_advice[0]["try_next"])
+            self.assertEqual(payload["observed"]["scientific_effect"], "none")
 
 
 if __name__ == "__main__":

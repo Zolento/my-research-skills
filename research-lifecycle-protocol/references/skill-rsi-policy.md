@@ -1,7 +1,7 @@
 # Skill-Level Recursive Self-Improvement（Skill-RSI）
 
 > **渐进加载：** 只有需要「从真实科研经验改进科研策略」时才读本文件。它不替代
-> [scheduler-policy.md](scheduler-policy.md)、[discovery-replay.md](discovery-replay.md)、
+> [phase-r9-r11-experiment-loop.md](phase-r9-r11-experiment-loop.md)、[discovery-replay.md](discovery-replay.md)、
 > [cognitive-memory-policy.md](cognitive-memory-policy.md) 或
 > [scientific-value-adaptive-discovery.md](scientific-value-adaptive-discovery.md)，
 > 而是在它们的既有边界内补上策略记忆、反事实回放、策略晋升与源码冻结四件事。

@@ -6,7 +6,7 @@
 |---|---|
 | preset id | `paradigm-escape` |
 | 顶层入口 | `explore` |
-| 执行授权 | `discover_only`（权限层 `discovery`）|
+| 执行方式 | 直接运行（无需授权）|
 | registry trigger | `manual_or_stagnation` |
 | 分组 / 优先级 | `user` / 100（越小越优先）|
 | 协议来源 | 提供版 `presets/paradigm-escape.md` 正文 + 本仓库 9 节契约 |
@@ -17,14 +17,14 @@
 
 - 中文意图：执行 Representation Reset：在数学对象、变量、假设、目标与约束五个面上重建模，并给出可机械核验的结构性差异与判别实验；不是再生成一个算法变体
 - English intent: structural representation reset across object/variable/assumption/objective/constraint
-- 入口 `explore`；授权 `discover_only`；共同约束见 [shared-contract.md](../shared-contract.md)。
+- 入口 `explore`；执行无需授权；共同约束见 [shared-contract.md](../shared-contract.md)。
 
 ## 2. 触发条件
 
 - 适用条件：
   - 当前表示被判定为局部最优或同构候选堆积
   - 用户明确要求换范式
-- 自动触发（`recommend`，需先过防重入守卫）：信号 `stagnation`；前提：registry trigger=manual_or_stagnation；权限层 discovery（可在授权的 Autonomous Loop 内自动触发受控 Discovery）；冷却 0 轮；每指纹上限 1 次。
+- 自动触发（`recommend`，需先过防重入守卫）：信号 `stagnation`；前提：registry trigger=manual_or_stagnation；权限层 discovery（可在授权的 Autonomous Loop 内自动触发受控 Discovery）。同一失败可以自由重试；只有反复失败且无新信息时才建议换方法。
 - registry 声明：`manual_or_stagnation`；自然语言示例：「跳出当前思路」、「换一个完全不同的数学建模角度」、「escape local paradigm」
 - 不触发的情形：显式否定、意图歧义、只陈述问题而无执行请求（先只读诊断并要求确认）。
 
@@ -41,9 +41,9 @@
 - 禁止：
   - 把参数或模块替换当作范式改变
   - 跳过结构等价审计自证新颖
-  - 未经授权启动 GPU 或执行实验
+  - 不启动未授权的对外发布 或执行实验
   - 修改研究主锚点
-- 共同硬边界见 `shared-contract.md`：canonical state 是唯一科学事实、只读请求不得触发执行、工程故障不得写成否证、AALG/PEIG/容量与公平对照优先于 Preset、不得自行授权 GPU 或发布。
+- 共同硬边界见 `shared-contract.md`：canonical state 是唯一科学事实、只读请求不得触发执行、工程故障不得写成否证、容量与公平对照优先于 Preset；执行不需要授权，对外发布仍需用户同意。
 
 ## 5. 复用的阶段、脚本与检查器
 
@@ -102,10 +102,10 @@
 
 **提供版边界与退出（逐字）：**
 
-这是 Discovery，不自动启动未授权实验；挑战主锚点可以存档，但改变锚点须用户授权。无法产生结构差异则停止再次发散并记录为什么失败。
+这是 Discovery，不擅自改研究目标；挑战主锚点可以存档，但改变锚点须用户授权。无法产生结构差异则停止再次发散并记录为什么失败。
 
 - 机器可读停止条件：
   - 五个面均无法改变（记录边界并停手）
   - 新表示无法给出可判别预测
-- 失败处理：无法继续时 `HOLD`（退出码 4）并说明 `hold_reason`；不重复检查、不放宽门禁。
-- 恢复条件：状态变化后可再次尝试；同一指纹超过上限即交人裁决。
+- 失败处理：无法继续时 `HOLD`（退出码 4）并说明 `hold_reason`；不重复检查、不放宽科学判据。
+- 恢复条件：状态变化后可再次尝试；同一失败连续多次没有新信息时，建议重新设计而不是继续重试

@@ -500,26 +500,32 @@ class TestBackupBoundary(TransactionBase):
 class LegacyDebtBase(TransactionBase):
     """A 是「可读、可追溯、但违反当前科研规则」的路线；B 保持合规。
 
-    债务形态与真实项目一致：实验已经带结果记录，而 `contract.outcome_policy`
-    是后来才引入的，因此 EO1 报告「outcome records require a frozen policy」。
-    这类记录不能追溯补写，也不允许通过改状态、清空或归档来让检查通过。
+    v3.0 放宽了规则集（删除了 EO1/EX1 等执行与事务规则），旧 fixture 依赖的
+    「Outcome Policy 在结果之后才冻结」已不再是违规，因此保留模式必须在**没有**债务时
+    被拒绝。这里改用一条仍然生效的真实科研缺陷：claim 的 `supporting_evidence` 指向一个
+    不存在的 evidence id（V2，悬空引用）。它可读可追溯、不能靠改状态或归档掩盖，正是
+    保留模式要搬运的那类历史债务。
     """
+
+    #: the dangling id appended to A's claim: it names evidence that never existed
+    MISSING_EVIDENCE = "E404"
 
     def setUp(self):
         super().setUp()
         self.debt_route = "A"
         self.clean_route = "B"
-        self._inject_outcome_debt()
+        self._inject_scientific_debt()
 
     def _state_path(self, route: str, root: Optional[pathlib.Path] = None):
         base = (root or self.project) / rlp.LEGACY_STORAGE_ROOT
         return base / "routes" / route / "research-state.json"
 
-    def _inject_outcome_debt(self) -> None:
+    def _inject_scientific_debt(self) -> None:
         path = self._state_path(self.debt_route)
         state = json.loads(path.read_text(encoding="utf-8"))
-        state.setdefault("contract", {}).pop("outcome_policy", None)
-        state["experiments"][0]["outcome_protocol"] = {"frozen": True}
+        # V2: a claim that cites evidence the state does not contain. Real scientific defect
+        # (the claim is not actually grounded), and unfixable by relabelling history.
+        state["claims"][0]["supporting_evidence"].append(self.MISSING_EVIDENCE)
         path.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
 
     def baseline(self) -> dict:
@@ -561,7 +567,7 @@ class TestHistoricalPreservationPlan(LegacyDebtBase):
         report = self.plan_preserve()
         self.assertTrue(report["ready_to_migrate"], report.get("reason"))
         self.assertEqual(report["scientific_debt_routes"], ["A"])
-        self.assertEqual(report["scientific_debt"]["A"]["rule_counts"], {"EO1": 1})
+        self.assertEqual(report["scientific_debt"]["A"]["rule_counts"], {"V2": 1})
         self.assertTrue(report["violation_baseline_digest"])
         self.assertIn("scientific_debt", report)
         self.assertEqual(report["scientific_debt_routes"], ["A"],
@@ -595,10 +601,14 @@ class TestHistoricalPreservationPlan(LegacyDebtBase):
         self.assertIn("hash_chain", {item["kind"] for item in report["storage_blockers"]})
 
     def test_no_debt_means_the_mode_is_refused(self):
+        """v3.0 要求零迁移升级：没有债务的项目是常态，保留模式不是通行证。"""
         path = self._state_path(self.debt_route)
         state = json.loads(path.read_text(encoding="utf-8"))
-        state["experiments"][0].pop("outcome_protocol")
+        state["claims"][0]["supporting_evidence"] = [
+            item for item in state["claims"][0]["supporting_evidence"]
+            if item != self.MISSING_EVIDENCE]
         path.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+        self.assertFalse(sc.check_state(state).violations)
         proc = self.migrate_preserve()
         report = json.loads(proc.stdout)
         self.assertEqual(report["status"], "REFUSED")
@@ -622,7 +632,7 @@ class TestHistoricalPreservationMigrate(LegacyDebtBase):
         self.assertTrue(verify["historical_state_unchanged"])
         self.assertTrue(verify["legacy_violations_preserved"])
         self.assertFalse(verify["scientific_gate_ok"])
-        self.assertEqual(verify["violation_rule_counts"], {"A": {"EO1": 1}})
+        self.assertEqual(verify["violation_rule_counts"], {"A": {"V2": 1}})
 
         # 逐条比较，不是比数量
         self.assertEqual(self.violation_set(self.new_root, "A"), before)
@@ -634,7 +644,7 @@ class TestHistoricalPreservationMigrate(LegacyDebtBase):
         gate_a = sc.check_state(json.loads(
             (self.new_root / "routes" / "A" / "research-state.json").read_text()))
         self.assertFalse(gate_a.ok)
-        self.assertIn("EO1", {v.rule for v in gate_a.outcome})
+        self.assertIn("V2", {v.rule for v in gate_a.violations})
         # 路线身份未变：A 仍在 routes/A，registry 未被改成 archived
         self.assertTrue((self.new_root / "routes" / "A").is_dir())
         registry = self.new_root / "project" / "route-registry.json"
@@ -646,11 +656,10 @@ class TestHistoricalPreservationMigrate(LegacyDebtBase):
 
     def test_baseline_drift_is_refused(self):
         stale = self.baseline()
-        # 迁移前再制造一条新违规：数量变化必须先被拒
+        # 迁移前再制造一条新违规（B 也出现悬空证据引用）：基线必须先被拒
         path = self._state_path("B")
         state = json.loads(path.read_text(encoding="utf-8"))
-        state["contract"]["outcome_policy"] = None
-        state["experiments"][0]["outcome_protocol"] = {"frozen": True}
+        state["claims"][0]["supporting_evidence"].append("E405")
         path.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
         proc = self.migrate_preserve(stale)
         report = json.loads(proc.stdout)
@@ -663,9 +672,15 @@ class TestHistoricalPreservationMigrate(LegacyDebtBase):
         stale = self.baseline()
         path = self._state_path("A")
         state = json.loads(path.read_text(encoding="utf-8"))
-        state["experiments"][0].pop("outcome_protocol")
-        state["experiments"][1]["outcome_protocol"] = {"frozen": False}
+        # 数量仍是 1，但条目从「悬空证据引用」换成「claim 没有 falsifier」：只比计数会漏掉。
+        state["claims"][0]["supporting_evidence"] = [
+            item for item in state["claims"][0]["supporting_evidence"]
+            if item != self.MISSING_EVIDENCE]
+        state["claims"][0]["falsifier"] = ""
         path.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+        self.assertEqual(len(self.violation_set(self.legacy, "A")),
+                         len(stale["routes"]["A"]["violations"]),
+                         "本用例的前提是违规数量相同、条目不同")
         proc = self.migrate_preserve(stale)
         report = json.loads(proc.stdout)
         self.assertEqual(report["status"], "REFUSED",
@@ -686,7 +701,9 @@ class TestHistoricalPreservationMigrate(LegacyDebtBase):
             if "staging" in str(destination):
                 staged = destination / "routes" / "A" / "research-state.json"
                 state = json.loads(staged.read_text(encoding="utf-8"))
-                state["experiments"][0].pop("outcome_protocol", None)
+                state["claims"][0]["supporting_evidence"] = [
+                    item for item in state["claims"][0]["supporting_evidence"]
+                    if item != self.MISSING_EVIDENCE]
                 staged.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
             return problems, warnings
 
@@ -936,16 +953,18 @@ class TestRollbackStranding(TransactionBase):
 class TestVerificationEvidence(TransactionBase):
     """M-e：验证证明材料是强制项；缺一份就不能报「完整验证通过」。"""
 
-    def _inject_outcome_debt(self) -> None:
+    def _inject_scientific_debt(self) -> None:
+        """A 的真实科研缺陷：claim 引用一个不存在的 evidence id（V2）。"""
         path = self.legacy / "routes" / "A" / "research-state.json"
         state = json.loads(path.read_text(encoding="utf-8"))
-        state.setdefault("contract", {}).pop("outcome_policy", None)
-        state["experiments"][0]["outcome_protocol"] = {"frozen": True}
+        cited = state["claims"][0]["supporting_evidence"]
+        if "E404" not in cited:                  # idempotent: one injected defect, not two
+            cited.append("E404")
         path.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
 
     def legacy_migration(self) -> dict:
         """跑一次历史保留模式的迁移，返回报告。"""
-        self._inject_outcome_debt()
+        self._inject_scientific_debt()
         payload = self.project / "baseline.json"
         payload.write_text(json.dumps(
             {"violation_baseline": mp._state_inventory(self.legacy)["baseline"]}),

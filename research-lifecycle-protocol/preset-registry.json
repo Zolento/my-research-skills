@@ -29,7 +29,7 @@
           {
             "when": "evidence_qualification",
             "load": [
-              "references/evidence-outcome-analysis.md",
+              "references/evidence-policy.md",
               "references/evidence-policy.md"
             ]
           },
@@ -42,7 +42,7 @@
           {
             "when": "experiment_issue_or_run",
             "load": [
-              "references/execution-identifiability.md"
+              "references/phase-r9-r11-experiment-loop.md"
             ]
           },
           {
@@ -55,7 +55,7 @@
         "deep_references": [
           "references/operational-autonomy-policy.md",
           "references/scientific-communication-policy.md",
-          "references/scheduler-policy.md#next_action_policy",
+          "SKILL.md",
           "references/research-state-policy.md#5. 写入时机",
           "references/phase-r9-r11-experiment-loop.md"
         ],
@@ -147,7 +147,7 @@
           {
             "when": "next_action_selection",
             "load": [
-              "references/scheduler-policy.md#next_action_policy"
+              "SKILL.md"
             ]
           },
           {
@@ -166,7 +166,7 @@
         "deep_references": [
           "references/research-state-policy.md#5. 写入时机",
           "references/phase-r9-r11-experiment-loop.md",
-          "references/scheduler-policy.md#next_action_policy"
+          "SKILL.md"
         ],
         "domain_extensions": [
           "mri-reconstruction"
@@ -218,7 +218,7 @@
           {
             "when": "next_action_selection",
             "load": [
-              "references/scheduler-policy.md#next_action_policy"
+              "SKILL.md"
             ]
           }
         ],
@@ -284,8 +284,7 @@
           }
         ],
         "deep_references": [
-          "references/claim-first-policy.md",
-          "references/evidence-outcome-analysis.md"
+          "references/claim-first-policy.md"
         ],
         "domain_extensions": [
           "mri-reconstruction"
@@ -364,7 +363,7 @@
           {
             "when": "next_action_selection",
             "load": [
-              "references/scheduler-policy.md#next_action_policy"
+              "SKILL.md"
             ]
           },
           {
@@ -426,7 +425,7 @@
           {
             "when": "loop_health",
             "load": [
-              "references/scheduler-policy.md#next_action_policy"
+              "SKILL.md"
             ]
           }
         ],
@@ -461,13 +460,13 @@
         "required": [
           "presets/experiment-failure-recovery.md",
           "shared-contract.md",
-          "references/execution-identifiability.md"
+          "references/phase-r9-r11-experiment-loop.md"
         ],
         "conditional": [
           {
             "when": "outcome_qualification",
             "load": [
-              "references/evidence-outcome-analysis.md"
+              "references/evidence-policy.md"
             ]
           },
           {
@@ -478,7 +477,6 @@
           }
         ],
         "deep_references": [
-          "references/phase-r9-r11-experiment-loop.md",
           "references/operational-autonomy-policy.md"
         ],
         "domain_extensions": [
@@ -508,7 +506,7 @@
         "required": [
           "presets/evidence-conflict-repair.md",
           "shared-contract.md",
-          "references/evidence-outcome-analysis.md",
+          "references/evidence-policy.md",
           "references/evidence-policy.md"
         ],
         "conditional": [
@@ -560,13 +558,13 @@
           {
             "when": "next_action_selection",
             "load": [
-              "references/scheduler-policy.md#next_action_policy"
+              "SKILL.md"
             ]
           },
           {
             "when": "execution_gate",
             "load": [
-              "references/execution-identifiability.md"
+              "references/phase-r9-r11-experiment-loop.md"
             ]
           }
         ],
@@ -654,12 +652,12 @@
           {
             "when": "next_action_selection",
             "load": [
-              "references/scheduler-policy.md#next_action_policy"
+              "SKILL.md"
             ]
           }
         ],
         "deep_references": [
-          "references/scheduler-policy.md"
+          "SKILL.md"
         ],
         "domain_extensions": [],
         "forbidden": [

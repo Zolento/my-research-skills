@@ -6,7 +6,7 @@
 |---|---|
 | preset id | `research-audit` |
 | 顶层入口 | `audit` |
-| 执行授权 | `audit`（权限层 `read_only`）|
+| 执行方式 | 直接运行（无需授权）|
 | registry trigger | `manual` |
 | 分组 / 优先级 | `user` / 100（越小越优先）|
 | 协议来源 | 提供版 `presets/research-audit.md` 正文 + 本仓库 9 节契约 |
@@ -17,7 +17,7 @@
 
 - 中文意图：对科学正确性、创新性与实验公平性做对抗审查；只读，不推进 Discovery
 - English intent: adversarial read-only audit of correctness, novelty and fairness
-- 入口 `audit`；授权 `audit`；共同约束见 [shared-contract.md](../shared-contract.md)。
+- 入口 `audit`；执行无需授权；共同约束见 [shared-contract.md](../shared-contract.md)。
 
 ## 2. 触发条件
 
@@ -42,9 +42,9 @@
 - 禁止：
   - 执行 Discovery（R3—R6）
   - 改写证据或 claim 状态
-  - 消耗实验预算
+  - 消耗算力
   - 因用户只说「审查」而隐式写 canonical
-- 共同硬边界见 `shared-contract.md`：canonical state 是唯一科学事实、只读请求不得触发执行、工程故障不得写成否证、AALG/PEIG/容量与公平对照优先于 Preset、不得自行授权 GPU 或发布。
+- 共同硬边界见 `shared-contract.md`：canonical state 是唯一科学事实、只读请求不得触发执行、工程故障不得写成否证、容量与公平对照优先于 Preset；执行不需要授权，对外发布仍需用户同意。
 
 ## 5. 复用的阶段、脚本与检查器
 
@@ -52,9 +52,7 @@
 - 脚本 / 检查器：
   - `scripts/state_check.py`
   - `scripts/structural_equivalence_check.py`
-  - `scripts/evidence_outcome.py`
   - `scripts/prediction_compare.py`
-  - `scripts/execution_gate.py`
   - `scripts/rhetorical_realization.py`
 - 规则号：本仓库自身产生 `PR1`—`PR10`；科学判定仍由既有规则号给出。
 
@@ -65,7 +63,7 @@
 1. 确认被审对象、其精确版本及全部证据来源；区分论文文字、代码行为与真实实验产物。
 2. 按既有 R7/R10/R13 审核理论必要条件、结构近邻、替代解释、数据泄漏、容量/优化公平性、可识别性、统计有效性、Scope 和复现条件。
 3. 每个实质攻击给出：目标 Claim、最强反例/替代机制、已有证据缺口、能改变判断的最小判别，以及 kill/repair/narrow 条件。
-4. 如有 critical flaw，按合法 R10 修复合同处理，不直接修改 Claim Status 或自行制造闭环；需要未授权新实验时请求授权。
+4. 如有 critical flaw，按合法 R10 修复合同处理，不直接修改 Claim Status 或自行制造闭环；需要新实验时直接设计并运行。
 
 **在本仓库中实际执行的命令：**
 
@@ -74,7 +72,7 @@
 | 1 | 1 canonical 校验 | `python3 scripts/state_check.py <state>` |
 | 2 | 2 结构等价审计 | `python3 scripts/structural_equivalence_check.py check --route <route>` |
 | 3 | 3 判别力审查 | `python3 scripts/prediction_compare.py compete --state <state> --competition <CP>` |
-| 4 | 4 执行门禁 | `python3 scripts/execution_gate.py peig --state <state> --experiment <X>` |
+| 4 | 4 科学审查 | 按 §3 的攻击面逐条核对代码、日志与结论 |
 
 > 上表由 `preset_router.py run --preset research-audit` 实际返回，文档与代码由 `test_preset_router` 断言一致。
 
@@ -107,5 +105,5 @@
 
 - 机器可读停止条件：
   - 审查完成即停（不自动转执行）
-- 失败处理：无法继续时 `HOLD`（退出码 4）并说明 `hold_reason`；不重复检查、不放宽门禁。
-- 恢复条件：状态变化后可再次尝试；同一指纹超过上限即交人裁决。
+- 失败处理：无法继续时 `HOLD`（退出码 4）并说明 `hold_reason`；不重复检查、不放宽科学判据。
+- 恢复条件：状态变化后可再次尝试；同一失败连续多次没有新信息时，建议重新设计而不是继续重试

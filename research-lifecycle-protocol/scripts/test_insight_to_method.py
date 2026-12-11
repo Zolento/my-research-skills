@@ -454,30 +454,52 @@ class TestAnchorsAndRuntime(unittest.TestCase):
         self.assertEqual(i2m._method_contract_in_state(state)["nearest_prior"], "focal loss")
 
     def test_12_new_method_evidence_changes_the_next_action(self):
-        """Scenario 12: with a frozen contract the Loop continues method development."""
+        """Scenario 12: with a frozen contract the Loop continues method development.
+
+        v3.0 删除了 PEIG/AALG 执行分支：方法工作不再「走签发」才算前进，而是作为 I2M
+        建议给出下一步。这里验的是**决定真的变了**（下一动作从诊断转为继续方法开发），
+        同时方法步骤不得冒充授权或派遣。
+        """
         state, scheduler = progress_fixture(stagnant=True)
         state["experiments"].append({
             "id": "X901", "status": "planned",
             "preregistration": {"frozen_at_state_version": state.get("state_version", 1),
                                 "outcomes": [], "method_contract": contract(state)}})
-        # the registered minimal test is actionable work, so the Loop routes it through the
-        # existing PEIG/AALG execution branch - method progress, not another diagnosis
+        # the registered minimal test is actionable work, so the Loop continues method
+        # development instead of asking for another diagnosis
         step = loop_step(state, scheduler)
-        self.assertEqual(step["phase"], "R8/R9", step)
-        self.assertIn("PEIG/AALG", step["action"])
+        self.assertEqual(step["phase"], "I2M", step)
+        self.assertEqual(step["stage"], "minimal_test", step)
+        self.assertEqual(step["trigger"], "method_contract_present", step)
+        # 建议不是许可：没有 dispatch/execute，也没有队列绑定
+        self.assertTrue(step["advisory"])
+        self.assertFalse(step["dispatched"])
+        self.assertFalse(step["executed"])
+        self.assertIsNone(step["dispatched_action"])
+        self.assertNotEqual(step["action_state"], "authorized_in_queue")
         pure = i2m.loop_step(state, scheduler)
         self.assertEqual(pure["trigger"], "method_contract_present")
 
-    def test_12b_the_i2m_step_never_skips_a_hard_gate(self):
-        """An Assurance failure must still outrank method synthesis."""
+    def test_12b_the_i2m_step_never_preempts_a_repair_or_invalidation(self):
+        """A repair / invalidation-propagation action still outranks method synthesis.
+
+        v3.0 删掉了 loop 的硬门禁序列（含 Assurance/outcome 门禁），但 level 1—3 的
+        修复与失效传播仍是**必须优先**的动作：I2M 不得顶替它们，preset_router 也不得
+        把队列里的修复动作换成方法步骤。
+        """
         state, scheduler = progress_fixture(stagnant=True)
-        state["experiments"] = [{"id": "X902", "status": "done", "preregistration": None,
-                                 "result_at_state_version": state.get("state_version"),
-                                 "outcome_analysis": None, "claim_targeted": [],
-                                 "alternative_targeted": []}]
+        repair = {"action": "REPAIR-C1", "type": "repair", "target": "C1",
+                  "eig": "high", "cost": "low"}
+        scheduler["next_actions"] = [repair]
         step = loop_step(state, scheduler)
         self.assertNotEqual(step.get("stage"), "synthesis")
         self.assertFalse(step.get("i2m"))
+        self.assertEqual(step["dispatched_action"], "REPAIR-C1", step)
+        self.assertIsNone(i2m.loop_step(state, scheduler),
+                          "I2M 不得顶替修复/失效传播动作")
+        propagate = {"action": "PROPAGATE-C1", "type": "propagate_invalidation",
+                     "target": "C1", "eig": "high", "cost": "low"}
+        self.assertIsNone(i2m.loop_step(state, {"next_actions": [propagate]}))
 
     def test_12c_progress_requires_both_a_change_and_evidence(self):
         state, _ = progress_fixture()
@@ -651,11 +673,28 @@ class TestDecisionIntegrity(unittest.TestCase):
         self.assertNotEqual(step.get("step"), "Intervene")
 
     def test_running_work_is_never_interrupted_to_switch_method(self):
+        """A running experiment is execution fact, not a method-switch trigger.
+
+        v3.0 删除了「有运行中实验 ⇒ 只能 Intervene」的 loop 门禁：方法工作可以与运行
+        并行推进（SKILL §3 Step 6「后续实验不必等前一个实验分析完」）。被保留的约束是：
+        方法步骤只是建议——不派遣、不执行、不改写运行中的实验记录；运行中的工作作为
+        在飞事实被报告，而不是被方法切换打断。
+        """
         state, scheduler = progress_fixture(stagnant=True)
         state["experiments"] = [{"id": "X1", "status": "running",
                                  "claim_targeted": [], "preregistration": {}}]
+        snapshot = copy.deepcopy(state)
         step = loop_step(state, scheduler)
-        self.assertEqual(step["step"], "Intervene", step)
+        # 建议，而不是授权：不派遣、不执行、不顶替队列
+        self.assertTrue(step["advisory"], step)
+        self.assertFalse(step["dispatched"])
+        self.assertFalse(step["executed"])
+        self.assertIsNone(step["dispatched_action"])
+        self.assertNotEqual(step["action_state"], "authorized_in_queue")
+        # 运行中的实验被当成在飞工作报告出来，而不是被方法步骤覆盖或中断
+        self.assertEqual(state, snapshot, "Loop 不得改写运行中的实验记录")
+        self.assertTrue(any("planned/running" in item for item in step["suggested_next_actions"]),
+                        step["suggested_next_actions"])
 
     def test_a_diagnosis_without_decision_value_cannot_preempt_method_work(self):
         state, scheduler = progress_fixture(stagnant=False)

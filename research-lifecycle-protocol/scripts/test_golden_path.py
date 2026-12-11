@@ -414,18 +414,22 @@ class TestAdversarialGoldenPaths(_Base):
         self.assertIn("V20", report.rules(),
                       "T1 证据不得支撑 supported —— 负结果被 salvage 时必须被拦住")
 
-    def test_path_b_negative_outcome_with_strong_evidence_is_still_traceable(self):
-        """即使有 T2 证据，预注册也必须在场（V21）。"""
+    def test_path_b_preregistration_is_optional_for_a_done_experiment(self):
+        """v3.0：预注册是可选的科研方法，不再是 done 实验的硬门槛。
+
+        负结果仍必须可追溯 —— 拿掉预注册既不能让 T1 证据升级（V20 仍拦），
+        也不能把一条有 T2 证据的 supported claim 变成违规。这里锁住后半句：
+        V21 放宽后，缺预注册必须被放行。
+        """
         state = self._state_at_r10()
         state["evidence"][1]["verification_tier"] = "T2"
         state["claims"][0]["status"] = "supported"
         self.assertClean(state, "B-有 T2 证据")
-        # 去掉预注册 → V21 必须报
         for x in state["experiments"]:
             if x["status"] == "done":
                 x["preregistration"] = None
-        self.assertIn("V21", self.check(state).rules(),
-                      "done 的实验没有 preregistration 必须被拦住")
+        self.assertClean(state, "v3.0：done 的实验缺预注册必须被放行")
+        self.assertNotIn("V21", self.check(state).rules())
 
     # ---- C 假范式新颖性（**已由 Structural Equivalence 闸门覆盖**）----
 

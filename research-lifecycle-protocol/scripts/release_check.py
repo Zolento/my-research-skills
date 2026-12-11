@@ -56,7 +56,9 @@
 
 from __future__ import annotations
 
+import os
 import pathlib
+from pathlib import Path
 
 import rlp_paths as rlp
 import ast
@@ -95,30 +97,25 @@ EXPECTED_TEST_SUITES = (
     "test_cognition.py",
     "test_counterfactual_replay.py",
     "test_decision_trajectory.py",
-    "test_evidence_outcome.py",
-    "test_execution_gate.py",
     "test_golden_path.py",
     "test_insight_to_method.py",
     "test_research_continuity.py",
     "test_research_taste.py",
     "test_research_summary.py",
-    "test_launchability.py",
     "test_l3_trust_boundary.py",
     "test_legacy_handoff.py",
     "test_literature_search.py",
     "test_doc_quality.py",
+    "test_v3_workflow.py",
     "test_layout_guard.py",
-    "test_loop_runtime_correctness.py",
     "test_mri_training.py",
     "test_report_lint.py",
     "test_policy_evolution.py",
     "test_policy_transfer.py",
-    "test_operational_reconcile.py",
     "test_prediction_compare.py",
     "test_preset_router.py",
     "test_promotion_credentials.py",
     "test_promotion_integrity.py",
-    "test_r10_liveness.py",
     "test_refs_index.py",
     "test_release_metadata.py",
     "test_render_status.py",
@@ -252,12 +249,12 @@ def _parse_stage_names(text: str, anchor: str):
         cells = [cell.strip() for cell in line.split("|")]
         if len(cells) < 4:
             continue
-        match = re.match(r"^\*\*(R\d+(?:\.O)?)\*\*", cells[1].replace(" ", ""))
+        match = re.match(r"^\**\s*(R\d+(?:\.O)?)\**", cells[1].replace(" ", ""))
         if not match:
             continue
         # 阶段名可能紧跟粗体（policy §5：`**R0** Research Contract`），
         # 也可能单独占一列（SKILL §4：`| **R0** | research-contract |`）。
-        trailing = re.sub(r"^\s*\*\*R\d+(?:\.O)?\*\*\s*", "", cells[1]).strip().strip("*")
+        trailing = re.sub(r"^\s*\**\s*R\d+(?:\.O)?\s*\**\s*", "", cells[1]).strip().strip("*")
         out[match.group(1)] = trailing or cells[2]
     return out
 
@@ -296,22 +293,19 @@ def step_readwrite_parity() -> Tuple[bool, str]:
 
 
 def step_stage_index_parity() -> Tuple[bool, str]:
-    """`SKILL.md` §4 的能力索引必须覆盖 R0—R14，且**不得重新长出读写单元格表**。
+    """`SKILL.md` §4 的能力索引必须覆盖 R0—R14，且不得重新长出读写单元格表。
 
-    v2.2.0 把逐阶段读写单元格下沉为 `research-state-policy` §5 的**唯一权威**，
-    `SKILL.md` 只保留「阶段 + 名称 + 一句话能力」。本步检查两件事：
+    v3.0：§4 是**能力索引**，不是流水线。R9.O 已并入 R9 的能力描述，不再单独占一行；
+    读写契约只存在于 `research-state-policy` §5。本步检查：
 
-    1. **阶段集合完整**：R0—R14 加 R9.O 共 16 行，名称非空且唯一，按序排列。
-    2. **重复表没有回来**：§4 的表头里不得出现「读」「写」列。若有人把读写表再复制回
-       L0，两处就会各自漂移 —— 那正是本轮消除的问题。
+    1. 阶段集合完整：R0—R14 共 15 行，名称非空且唯一，按序排列。
+    2. §4 的表格里不得出现「读」「写」列。
     """
     skill_text = (ROOT / "SKILL.md").read_text(encoding="utf-8")
-    names = _parse_stage_names(skill_text, "| Phase | 名称 |")
+    names = _parse_stage_names(skill_text, "| 代号 | 能力 |")
     if not names:
-        return False, "SKILL.md §4 阶段表解析失败（表头或阶段行找不到）"
+        return False, "SKILL.md §4 能力表解析失败（表头或阶段行找不到）"
     expected = [f"R{n}" for n in range(15)]
-    # R9.O 紧跟 R9
-    expected.insert(10, "R9.O")
     missing = sorted(set(expected) - set(names))
     extra = sorted(set(names) - set(expected))
     if missing or extra:
@@ -325,8 +319,7 @@ def step_stage_index_parity() -> Tuple[bool, str]:
     if dupes:
         return False, f"阶段名重复：{dupes}"
 
-    # §4 的表头不得含「读」「写」列：读写契约只允许存在于 policy §5。
-    section = skill_text[skill_text.index("| Phase | 名称 |"):]
+    section = skill_text[skill_text.index("| 代号 | 能力 |"):]
     header = section.split("\n", 1)[0]
     if "读" in header or "写" in header:
         return False, "§4 表头重新出现了「读 / 写」列：读写表必须只留在 policy §5"
@@ -339,7 +332,10 @@ def step_referenced_scripts_exist() -> Tuple[bool, str]:
     pattern = re.compile(r"scripts/([A-Za-z0-9_\-]+\.py)")
     for path in sorted(ROOT.rglob("*.md")):
         rel = str(path.relative_to(ROOT))
-        if rel.startswith("docs/") or ".git" in rel or ".dev" in path.relative_to(ROOT).parts:
+        parts = path.relative_to(ROOT).parts
+        # CHANGELOG 是历史记录：它必须能提到已删除的脚本，否则历史被改写。
+        if (rel.startswith("docs/") or rel == "CHANGELOG.md" or ".git" in rel
+                or ".dev" in parts):
             continue
         for name in pattern.findall(path.read_text(encoding="utf-8")):
             seen.add(name)
@@ -390,32 +386,6 @@ def step_rhetorical_realization() -> Tuple[bool, str]:
         if gate["status"] != "PASS":
             return False, f"{variant['variant_id']}: {gate['errors']}"
     return True, f"冻结来源 + {len(variants)} 份实际正文全通过 RE 门禁"
-
-
-def step_evidence_outcome() -> Tuple[bool, str]:
-    """Exercise independent shipped artifacts through proposal, state and decision gates."""
-    import evidence_outcome as eo
-    import state_check as sc
-    paths = sorted((ROOT / 'examples' / 'evidence-outcome').glob('*.json'))
-    required = {'positive', 'valid-negative', 'invalid-experiment', 'pivot', 'mixed'}
-    if {p.stem for p in paths} != required:
-        return False, 'positive/negative/invalid/pivot/mixed artifact coverage differs'
-    for path in paths:
-        case = json.loads(path.read_text(encoding='utf-8'))
-        if case.get('schema') != 'evidence-outcome-example@1' or case.get('scenario') != path.stem:
-            return False, f'{path.name}: invalid example envelope'
-        gate = eo.validate(case['state'], case['packet'], case['analysis'], case['audit'])
-        if gate['status'] != 'PASS' or gate['outcome'] != case['expected_outcome']:
-            return False, f'{path.name}: outcome gate {gate}'
-        result = eo.apply(case['state'], case['packet'], case['analysis'], case['audit'], timestamp=case['timestamp'])
-        if result['status'] != 'PASS' or not sc.check_state(result['state']).ok:
-            return False, f'{path.name}: state transaction {result}'
-        decision = eo.decision_gate(result['state'], case['packet']['experiment_id'], case['assurance'])
-        if decision['status'] != 'PASS' or [d['action'] for d in decision['decisions']] != case['expected_decisions']:
-            return False, f'{path.name}: Assurance decision {decision}'
-        if result['state'].get('narrative_view') != case['state'].get('narrative_view'):
-            return False, f'{path.name}: communication view was modified'
-    return True, f'{len(paths)} 份来源/状态/决策全通过 EO 门禁（科学判断为示例，不是模型准确率）'
 
 
 def step_cognitive_memory() -> Tuple[bool, str]:
@@ -588,9 +558,9 @@ def step_prediction_comparator() -> Tuple[bool, str]:
         mutate(mutated_packet)
         if mutated_packet["outcomes"][0].get("source") is not None \
                 and mutated_packet["outcomes"][0]["source"].get("location") == "results/other.json":
-            import evidence_outcome as _eo
+            import records as _rc
             content = mutated_packet["outcomes"][0]["source"]["content"]
-            mutated_packet["outcomes"][0]["source"]["digest"] = _eo.digest(content)
+            mutated_packet["outcomes"][0]["source"]["digest"] = _rc.digest(content)
         assessed, _ = pc.assess_experiment(state, mutated_packet)
         if assessed["evidence_eligible"] or assessed["evidence_class"] == "QUALIFIED_EVIDENCE":
             return False, f"{label}: the evidence still qualified"
@@ -787,8 +757,9 @@ def step_legacy_handoff() -> Tuple[bool, str]:
         state_path.write_text(json.dumps(unregistered, ensure_ascii=False), encoding="utf-8")
         shutil.rmtree(cognition_dir)
         code, out = _run(["scripts/legacy_handoff.py", "take", "--state", str(state_path)])
-        if code != 3 or cognition_dir.exists():
-            return False, "a terminal experiment without a preregistration did not block"
+        # v3.0：缺预注册只是警告，接管照常完成（不再以 exit 3 阻塞）。
+        if code != 0 or not cognition_dir.exists():
+            return False, "a terminal experiment without a preregistration blocked the takeover"
 
     # A pre-`criterion` project derives a competition it cannot decide (`CM10`). The policy
     # says that is legal and receives no retrospective verdict, so the note must not flip an
@@ -909,24 +880,6 @@ def step_discovery_replay() -> Tuple[bool, str]:
             return False, "the smoke test modified the canonical state"
     return True, (f"{len(cases)} cases leak-checked; baseline 0% vs full 100%; "
                   "comparator capability visible; undersized sample claims nothing; smoke green")
-
-
-def step_execution_identifiability() -> Tuple[bool, str]:
-    import execution_gate as eg
-    case = json.loads((ROOT/'examples/preflight-identifiability/ct-mri.json').read_text(encoding='utf-8'))
-    if case.get('schema') != 'preflight-e2e@1': return False, 'invalid CT→MRI fixture envelope'
-    state = case['state']; x = state['experiments'][-1]
-    gate = eg.peig(state,x['id'])
-    if gate['status'] != 'PASS': return False, str(gate)
-    for name in ('preflight-protocol','diagnostic-protocol','execution-manifest'):
-        template = json.loads((ROOT/'templates'/f'{name}.template.json').read_text(encoding='utf-8'))
-        errors = eg.schema_errors(template,f'{name}.schema.json')
-        if errors: return False, str(errors)
-    scheduler = json.loads((ROOT/'templates/scheduler.template.json').read_text(encoding='utf-8'))
-    if eg.schema_errors(scheduler,'scheduler.schema.json'): return False, 'scheduler template/schema mismatch'
-    x['execution_protocol']['arms'][0]['trainable_parameters'] *= 2
-    if eg.peig(state,x['id'])['status'] != 'HOLD': return False, 'capacity mutation escaped gate'
-    return True, 'CT→MRI design + schemas/templates + capacity mutation (mock execution is covered by tests)'
 
 
 def step_skill_rsi() -> Tuple[bool, str]:
@@ -1101,21 +1054,18 @@ def step_preset_library() -> Tuple[bool, str]:
 #: 这个上限的作用是防止它悄悄长回去。超过就说明有人在把细节重新塞回 L0。
 L0_BUDGET_BYTES = 40_000
 
-#: L0 必须常驻的硬约束标记。删掉任何一条都会让「精简」变成「丢规则」。
+#: L0 必须常驻的硬约束标记（v3.0）。删掉任何一条都会让「精简」变成「丢规则」。
+#: 只列**科研与安全**约束：流程性要求（预算、门禁、必需上下文）已废弃，不再检查。
 L0_REQUIRED_MARKERS: Tuple[Tuple[str, str], ...] = (
-    ("唯一科学事实源", "canonical Research State 是唯一科学事实源"),
-    ("禁止重新 Bootstrap", "已有项目不得重新 Bootstrap"),
-    ("用户授权不可由 Agent 自行升级", "授权只能由用户给"),
-    ("禁止用 mask split 损失", "自监督参数更新和模型选择的边界"),
-    ("执行门禁", "实验必须过它自己的门"),
-    ("不得把「路线终止」等同于「科学真理被否定」", "R14 不判科学真伪"),
-    ("相关性不得写成因果性", "结论不得超出证据范围"),
-    ("子 Agent 不得绕过已有状态写入权限", "子 Agent 权限不因裁剪而扩张"),
-    ("冻结", "冻结协议 / 预算 / 锚点不得自行修改"),
-    ("没读规则", "未加载规则不等于不受约束，不得假装审查完成"),
-    ("只有用户能授权", "改锚点只有用户能做"),
-    ("loaded", "loaded 与 referenced 必须区分"),
-    ("blocked_missing", "缺必需上下文不得继续"),
+    ("不得编造实验、运行记录、指标、文献、证明、历史结果或结论", "真实性"),
+    ("实验必须符合任务的数学、物理、数据使用与评估要求", "科学正确性"),
+    ("每个实验有稳定编号", "可追溯性"),
+    ("不生成额外认证材料", "可复现性"),
+    ("不覆盖原始结果", "结果完整性"),
+    ("不把相关性写成", "结论边界"),
+    ("只有换目标、删除重要资产、对外发布、超出授权才需要用户决定", "目标一致"),
+    ("不得因缺少与实验正确性无关的内部记录", "执行优先"),
+    ("科研错误、数据泄漏、评估不公仍然必须拦住", "真实错误必须拦住"),
 )
 
 
@@ -1372,9 +1322,10 @@ def step_domain_profiles() -> Tuple[bool, str]:
                 problems.append(f'{profile_id} 缺少 {sub}')
     # The loop must really consume the guard: a broken import or missing hook is a fail.
     router_text = (ROOT / 'scripts' / 'preset_router.py').read_text(encoding='utf-8')
-    for needle in ('_tag_loop_check', 'loop_guard', 'transition_menu'):
-        if needle not in router_text:
-            problems.append(f'preset_router 缺少 TAG 消费点 {needle}')
+    # v3.0：TAG 的流程守卫（loop_guard / _tag_loop_check）已删除；保留的是 MMS 菜单，
+    # 它是科研建议入口，不是执行许可。
+    if 'transition_menu' not in router_text:
+        problems.append('preset_router 缺少 MMS 菜单入口 transition_menu')
     # Validators stay honest: selftests must pass through the real CLIs.
     for module in (dp, dg, mms):
         name = module.__name__
@@ -1390,17 +1341,118 @@ def step_domain_profiles() -> Tuple[bool, str]:
                   'DP/TG/MM selftests 通过）')
 
 
+
+def step_no_gate_residue() -> Tuple[bool, str]:
+    """已删除的签发/预算/事务机制不得以任何形式回到现行调用路径。"""
+    import ast
+    deleted = ("execution_gate", "experiment_execute", "evidence_outcome",
+               "operational_reconcile")
+    problems = []
+    for name in deleted:
+        if (ROOT / "scripts" / f"{name}.py").exists():
+            problems.append(f"{name}.py 仍然存在")
+    for path in sorted((ROOT / "scripts").glob("*.py")):
+        if path.name.startswith("test_"):
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            name = None
+            if isinstance(node, ast.Import):
+                name = next((a.name for a in node.names if a.name in deleted), None)
+            elif isinstance(node, ast.ImportFrom) and node.module in deleted:
+                name = node.module
+            if name:
+                problems.append(f"{path.name}:{node.lineno} 仍然 import {name}")
+    hard = ("PEIG", "AALG", "GPU 时预算", "二次签发", "execution_gate.py",
+            "experiment_execute.py")
+    negation = ("不", "无", "缺", "没有", "历史", "已废弃", "never", "no ")
+    for path in sorted((ROOT / "presets").glob("*.md")) + [ROOT / "SKILL.md"]:
+        text = path.read_text(encoding="utf-8")
+        for needle in hard:
+            if needle in text:
+                problems.append(f"{path.name} 仍要求 {needle}")
+        for line in text.splitlines():
+            lowered = line.lower()
+            if "receipt" in lowered or "收据" in line:
+                if "AGENTS.md" in line:      # 讲旧项目遗留，不是现行要求
+                    continue
+                if not any(word in line for word in negation):
+                    problems.append(f"{path.name} 仍要求 receipt/收据：{line.strip()[:40]}")
+    if problems:
+        return False, "；".join(problems[:6])
+    return True, "四个门禁模块已删除，现行脚本与 Preset 无残留引用"
+
+
+def step_experiment_workflow() -> Tuple[bool, str]:
+    """真实工作流：没有预注册、收据、EIG、scheduler、预算也能新建并运行实验。"""
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        project = pathlib.Path(tmp) / "proj"
+        (project / "results" / "F").mkdir(parents=True)
+        env = dict(os.environ, PYTHONPATH=str(SCRIPTS := ROOT / "scripts"))
+        def call(*args: str) -> subprocess.CompletedProcess:
+            return subprocess.run([sys.executable, str(SCRIPTS / "experiment_run.py"), *args],
+                                  cwd=str(project), capture_output=True, text=True, env=env)
+        created = call("new", "--project", ".", "--route", "F", "--title", "smoke", "--json")
+        if created.returncode != 0:
+            return False, f"new 失败：{created.stderr.strip()[:160]}"
+        xid = json.loads(created.stdout)["xid"]
+        ran = call("run", xid, "--project", ".", "--variant", "e01", "--json", "--",
+                   sys.executable, "-c", "print('ok')")
+        if ran.returncode != 0:
+            return False, f"run 失败：{ran.stderr.strip()[:160]}"
+        listing = call("list", "--project", ".", "--json")
+        payload = json.loads(listing.stdout)
+        if not payload["experiments"] or payload["experiments"][0]["runs"][0]["status"] != "completed":
+            return False, "list 没有记录到完成的运行"
+        leftovers = [p.name for p in (project / ".research-lifecycle-protocol").rglob("*")
+                     if p.name in ("receipt.json", "manifest.json", "preregistration.json",
+                                   "scheduler.json", "ledger")]
+        if leftovers:
+            return False, f"运行仍生成旧签发材料：{sorted(set(leftovers))}"
+    return True, "无预注册/收据/EIG/scheduler/预算，实验可直接新建并执行；未生成签发材料"
+
+
+def step_legacy_compat() -> Tuple[bool, str]:
+    """旧项目：缺 receipt / EIG / stage 的历史记录不得阻塞新实验。"""
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        project = pathlib.Path(tmp) / "proj"
+        legacy = project / ".research-idea-pipeline" / "routes" / "F"
+        legacy.mkdir(parents=True)
+        (project / "results" / "F").mkdir(parents=True)
+        state = {"_schema": "research-idea-pipeline/research-state@1", "state_version": 7,
+                 "claims": [], "evidence": [], "assumptions": [], "hypotheses": [],
+                 "experiments": [{"id": "X001", "status": "done", "stage": "X4",
+                                  "preregistration": None}],
+                 "literature": [], "failures": [], "uncertainties": [], "assurance": [],
+                 "repairs": [], "reviews": [], "decision": {"verdict": "continue"}}
+        (legacy / "research-state.json").write_text(json.dumps(state), encoding="utf-8")
+        env = dict(os.environ, PYTHONPATH=str(ROOT / "scripts"))
+        proc = subprocess.run([sys.executable, str(ROOT / "scripts" / "experiment_run.py"),
+                               "new", "--project", ".", "--route", "F", "--title", "legacy",
+                               "--json"], cwd=str(project), capture_output=True, text=True,
+                              env=env)
+        if proc.returncode != 0:
+            return False, f"旧项目无法新建实验：{proc.stderr.strip()[:160]}"
+        check = subprocess.run([sys.executable, str(ROOT / "scripts" / "state_check.py"),
+                                str(legacy / "research-state.json")],
+                               capture_output=True, text=True, env=env)
+        if check.returncode not in (0,):
+            return False, f"旧状态被判硬违规：{check.stdout.strip().splitlines()[-2][:160]}"
+        if (legacy / "research-state.json").read_text(encoding="utf-8") != json.dumps(state):
+            return False, "旧状态被改写"
+    return True, "旧根可读、不强制迁移；缺 receipt/EIG/stage 的历史状态不阻塞新实验，历史未被改写"
+
 STEPS = (
     ("离线测试（含 golden path / parity / linter / deprecated / links）", step_tests),    ("state_check --selftest", step_selftest),
     ("模板自身通过校验", step_template),
-    ("规则表逐字比对（S1—S7 + V1—V24）", step_rule_table_parity),
+    ("规则清单一致（S1—S7 + V1—V24，V11/V15 已删除）", step_rule_table_parity),
     ("读写契约逐格比对（policy ↔ phase 文档）", step_readwrite_parity),
     ("阶段能力索引（R0—R14 齐备，读写表未回流）", step_stage_index_parity),
     ("文档引用的脚本存在", step_referenced_scripts_exist),
     ("Structural Equivalence（EQ1—EQ13 + NN1—NN14）自检 + 模板 + fixture", step_structural_equivalence),
     ("Rhetorical Realization（RE1–RE5）来源与正文", step_rhetorical_realization),
-    ("Evidence Outcome 来源/回写/Assurance/决策", step_evidence_outcome),
-    ("PEIG/AALG schemas/templates/CT→MRI mutation", step_execution_identifiability),
     ("Cognitive Insight Engine 合成 fixture（构建/校验/重建/状态不变）", step_cognitive_memory),
     ("预测比较器（判据/冻结/区分力/来源绑定变异）", step_prediction_comparator),
     ("Legacy Handoff（无损接管/幂等/Bootstrap 拒绝/阻止写回）", step_legacy_handoff),
@@ -1413,6 +1465,9 @@ STEPS = (
      step_context_architecture),
     ("Project layout guard（DI-1—DI-8 可执行/模板边界/审计分级）", step_layout_guard),
     ("Document quality（类型分级/纯语言保护/增量/ID 独占）", step_doc_quality),
+    ("无门禁残留（签发/预算/事务模块不得回流）", step_no_gate_residue),
+    ("实验工作流（无预注册/收据/EIG/scheduler/预算可跑）", step_experiment_workflow),
+    ("历史兼容（旧根可读、旧记录不阻塞、历史不被改写）", step_legacy_compat),
     ("Release metadata（版本一致性/Schema 版本隔离）", step_release_metadata),
 )
 

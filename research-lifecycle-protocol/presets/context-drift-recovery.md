@@ -6,7 +6,7 @@
 |---|---|
 | preset id | `context-drift-recovery` |
 | 顶层入口 | `continue-research` |
-| 执行授权 | `recover_no_experiment`（权限层 `derived`）|
+| 执行方式 | 直接运行（无需授权）|
 | registry trigger | `event` |
 | 分组 / 优先级 | `recovery` / 20（越小越优先）|
 | 协议来源 | 提供版 `presets/context-drift-recovery.md` 正文 + 本仓库 9 节契约 |
@@ -17,7 +17,7 @@
 
 - 中文意图：从磁盘重建 skill 契约、canonical state 与认知投影，检测并修复投影漂移
 - English intent: rebuild the skill contract, state and projections from disk
-- 入口 `continue-research`；授权 `recover_no_experiment`；共同约束见 [shared-contract.md](../shared-contract.md)。
+- 入口 `continue-research`；执行无需授权；共同约束见 [shared-contract.md](../shared-contract.md)。
 
 ## 2. 触发条件
 
@@ -25,7 +25,7 @@
   - 索引缺失或与 canonical 不一致
   - handoff 记录缺失
   - 会话上下文丢失
-- 自动触发（`recover`，需先过防重入守卫）：信号 `context_drift`, `memory_drift`；前提：drift_detected；冷却 0 轮；每指纹上限 2 次。
+- 自动触发（`recover`，需先过防重入守卫）：信号 `context_drift`, `memory_drift`；前提：drift_detected。同一失败可以自由重试；只有反复失败且无新信息时才建议换方法。
 - registry 声明：`event`；自然语言示例：「Skill 规则丢了，恢复上下文」、「上下文压缩以后重新确认规则」、「recover from context drift」
 - 不触发的情形：显式否定、意图歧义、只陈述问题而无执行请求（先只读诊断并要求确认）。
 
@@ -42,7 +42,7 @@
 - 禁止：
   - 依赖聊天历史作为事实来源
   - 改 canonical state
-- 共同硬边界见 `shared-contract.md`：canonical state 是唯一科学事实、只读请求不得触发执行、工程故障不得写成否证、AALG/PEIG/容量与公平对照优先于 Preset、不得自行授权 GPU 或发布。
+- 共同硬边界见 `shared-contract.md`：canonical state 是唯一科学事实、只读请求不得触发执行、工程故障不得写成否证、容量与公平对照优先于 Preset；执行不需要授权，对外发布仍需用户同意。
 
 ## 5. 复用的阶段、脚本与检查器
 
@@ -100,5 +100,5 @@ recovered/hold、前后版本与动作、恢复证据、仍存在的缺口。
 
 - 机器可读停止条件：
   - 重建后仍不一致（交人裁决）
-- 失败处理：无法继续时 `HOLD`（退出码 4）并说明 `hold_reason`；不重复检查、不放宽门禁。
-- 恢复条件：状态变化后可再次尝试；同一指纹超过上限即交人裁决。
+- 失败处理：无法继续时 `HOLD`（退出码 4）并说明 `hold_reason`；不重复检查、不放宽科学判据。
+- 恢复条件：状态变化后可再次尝试；同一失败连续多次没有新信息时，建议重新设计而不是继续重试

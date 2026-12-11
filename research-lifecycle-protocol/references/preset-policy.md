@@ -12,12 +12,12 @@
 1. **不新增顶层入口**：预设只映射到既有四入口，`phase=R<n>` 专家入口优先级不变。
 2. **`research-state.json` 仍是唯一科学权威**；投影（`cognition/`）与遥测（`scheduler.json`、
    `cognition/recovery-log.jsonl`）都不是事实来源。
-3. **不得绕过证据门禁**：R8/R9.O/R10/R11、`qualify_evidence`（`PQ1`—`PQ8`）、Insight 认证
-   （`IC1`—`IC6`）与 PEIG/AALG 全部照旧；预设只能**调用**它们。
-4. **不得刷新 AALG 诊断预算**，不得因失败无限重启同一实验。
+3. **不得绕过科学判定**：R8/R9.O/R10/R11、`qualify_evidence`（`PQ1`—`PQ8`）、Insight 认证
+   （`IC1`—`IC6`）全部照旧；预设只能**调用**它们。
+4. **不得无限重启同一实验**。同一失败在上一轮处置后仍失败，就停手交人，不重复刷新。
 5. **工程故障 ≠ 科学否证**：`ENGINEERING_FAILURE_KINDS` 只用于路由与修复，永不写假设状态。
 6. **处理器失败即 HOLD**：Preset 处理器无法完成（`CognitionError` / `OSError`）时返回
-   `HOLD` + `PR10` 诊断，**不重试、不放宽门禁、不把工程故障写成科学否证**；调用方看到状态
+   `HOLD` + `PR10` 诊断，**不重试、不放松科学判定、不把工程故障写成科学否证**；调用方看到状态
    而不是 traceback。编程错误与不可恢复错误（如 `ValueError` / `MemoryError`）仍然抛出。
 7. **只读预设不写 canonical**：`run` 结束会逐字节比对 canonical 摘要（违反即 `PR9` + `BLOCKED`）。
 
@@ -57,7 +57,7 @@
 | `advisory` | `plan` / `decision_only` | 产出计划与决策；不改 canonical 科学状态 |
 | `discovery` | `discover_only` / `evidence_repair` | 候选经 R3—R6；证据修复只经 R10/R11 |
 | `strategy` | `strategy_update` / `portfolio` | 只写既有授权的策略记忆与遥测 |
-| `execute` | `execute` | 经既有 R 阶段与 PEIG/AALG 门禁执行实验 |
+| `execute` | `execute` | 按既有 R 阶段执行实验，结论走科学判定 |
 
 `SCOPE_CANONICAL` 逐标签写明对 canonical state 的写权限；`run` 结束会逐字节比对 canonical 摘要，
 只读/派生层若发生写入即 `PR9` + `BLOCKED`。
@@ -75,7 +75,7 @@
 | 歧义 | **精确同分**才算歧义 → 取**最小授权**的预设 + `requires_confirmation`，并列出 `ambiguous_with` |
 | 专家入口 | 只给 `phase=R<n>` 时 `HOLD` + `expert_phase_entry`，交回既有 R 阶段 |
 | 只读安全 | 只读提问绝不升级为执行；`read_only` 结果的 `next_action` 永远是只读步骤 |
-| 陈述 vs 请求 | 只陈述问题（"训练 OOM 了"）→ 先只读诊断 + `requires_confirmation`；明确请求（"帮我恢复…"）→ 可直接执行，但仍受硬门禁约束 |
+| 陈述 vs 请求 | 只陈述问题（"训练 OOM 了"）→ 先只读诊断 + `requires_confirmation`；明确请求（"帮我恢复…"）→ 可直接执行，仍受科学判定约束 |
 | 不判定科学 | Router 只做路由；不得因"检测到失败"输出任何假设被否证的结论 |
 | 无在线模型 | 意图映射由字面规则完成，不引入任何在线模型依赖 |
 
@@ -128,51 +128,29 @@ python3 scripts/preset_router.py authorize --state <S> --revoke                 
 - 授权记录写在 **scheduler 遥测**（`autonomous_loop`），不在 canonical state；`discovery_only`
   只覆盖 `discovery` 权限层，`strategy` 覆盖 discovery+strategy，`full` 才覆盖 execute。
 - 未授权时：`paradigm-escape` 只有 `recommended_only`；`scientific-replanning`（advisory）可直接自动生成计划。
-- 无论是否授权：不得自动启动 GPU、不得改研究主锚点、不得绕过 R8/R9.O/R10/R11 与统一证据门禁；
+- 无论是否授权：不得自动启动 GPU、不得改研究主锚点、不得绕过 R8/R9.O/R10/R11 的科学判定；
   审查（`research-audit`）默认只读，写 `assurance[]` 必须显式经 R7 写回流程。
 
 记录写在 `cognition/recovery-log.jsonl`（控制平面）。该文件与 `.execution/policy.json` 均不在恢复
-路径的写入范围内（有测试逐字节校验，AALG 预算永不被刷新）。
+路径的写入范围内（有测试逐字节校验，控制平面不被恢复路径改写）。
 
-## 5.2 R9.O → R10/R11 完成判定与 Loop 活性
+## 5.2 R9.O → R10/R11 的分析与回写
 
-**完成凭证是事务，不是 Repair。** `evidence_outcome.apply()` 合法提交后写入的正式凭证是五键
-`outcome_analysis = {packet, analysis, audit, validation_context, audit_trail}`，其权威是
-`evidence_outcome.state_errors()`：它校验 analysis 键集、packet/analysis/audit 摘要、audit 全部检查、
-冻结策略、对 `validation_context` 的历史复验、"既有分析结果未被删除或改写"、
-以及 `audit_trail`（`state_version == result_at_state_version`、`previous_state.version == state_version - 1`、
-decision 一致、`state_delta` 非空、timestamp）与 `result`/`status` 一致性。
+**v3.0 删除了 outcome 事务与完成凭证。** 不再有事务式提交函数、五键凭证、`COMMITTED` /
+`BLOCKED` 这类判定。R9.O 仍是分析步骤：读结果、判断有效性、把有效负结果与工程失败分开。它产出
+分析与证据，**不产出「可以继续」的许可**。
 
-`repairs[]` **不是**完成条件：`NEGATIVE_EVIDENCE`、`INVALID_EXPERIMENT`、hypothesis-only 与
-partial-scope 事务都合法提交却**不产生 Repair**（只有"把证据挂到 claim/hypothesis 上"的分支才写
-Repair）。把 Repair 当收据会让这些实验永远像"待 Revise"。
+- 分析深度自己定。简单实验一句话说清结果与判断即可。复杂实验写清有效性、逐目标判断与失败归属。
+- `repairs[]` 只表达「发现了 flaw 并处理了」。它不是完成条件，也不决定实验算不算已分析。
+- 分析完成后按 R10 / R11 的路径回写 state，见
+  [phase-r9-r11-experiment-loop.md](phase-r9-r11-experiment-loop.md)。
+- 工程故障（OOM / NaN / 崩溃 / 路径错）只做修复路由，**不得**写成科学否证。
+- 允许实验已跑完但还没分析。这不阻塞后面的实验。
 
-| 状态 | 含义 | Loop 行为 |
-|---|---|---|
-| `NEEDS_ANALYSIS` | 终态实验尚无合法事务凭证 | 进入 R9.O（列出**具体**实验 ID） |
-| `COMMITTED` | 正式事务凭证通过校验 | 不再重复 R10/R11；**不等于**科学结论成立，也不等于可以继续 GPU |
-| `BLOCKED` | 凭证不完整、损坏、版本冲突或与状态矛盾 | `HOLD` 并报告实验 ID 与原因，不重试、不默认完成 |
-| `PENDING_EXECUTION` | 尚未终态 | 不属于 R10/R11 待办 |
+## 5.3 策略写者权限与 post-update Assurance
 
-**判定按实验逐一进行**，不使用"项目已有任意历史分析"作为其他实验的完成凭证。同一快照下重复调用
-结果稳定；跨会话重载后判定不变。`r10_pending()` 仅返回 `NEEDS_ANALYSIS`（保持向后兼容），
-`BLOCKED` 由 `r10_blocked()` 单独报告。
-
-**Loop 步骤顺序**（`_loop_step`）：契约 → 候选 → 凭证受损（HOLD）→ 缺失分析（R9.O Verify）→
-planned/running（R8/R9 Intervene）→ 投影过期（Consolidate 一次）→ 决策门禁未过（Assurance /
-Decision Gate）→ Scheduler 的下一项合法动作（Discover）→ 无合法动作（HOLD，不伪造进展）。
-`COMMITTED` 之后仍必须先过 Assurance/Decision Gate，**不得**把"分析完成"当作"可以无条件继续执行"。
-
-**工程故障信号同理**：`engineering_failure` 只统计既无 R10 处置、也无 `COMMITTED` 凭证的失败实验，
-避免已合法提交的 `INVALID_EXPERIMENT` 被反复重新触发。
-
-## 5.3 Scheduler 整体判定、策略写者权限与 post-update Assurance（2.3.3 修复）
-
-**Scheduler 必须整体 PASS 才可派遣。** `strategy_memory.scheduler_verdict()` 以
-`execution_gate.scheduler_check()` 的**整体状态**为准（`STALE_SCHEDULER`、`STATE_INVALID`、schema
-错误、`MISSING_EIG` 等任一 FAIL → 无可派遣动作），授权判断**不再解析英文错误文本**；错误归因只用于
-报告。`hard_gates.scheduler_check` 只有在整体 PASS 时才是 `PASS`，且每个动作还要通过结构化复检
-（`status == planned`、plan gate PASS、无 `execution_blocked_by`、PEIG 非 HOLD）。
+**派遣不设整体放行条件。** 动作来自遥测的 `next_actions`，按 `EIG ÷ cost` 排序。读 state 是为了
+确认动作仍然成立（实验没做过、方向没被否证），不是为了取得许可。缺遥测、缺内部记录不阻塞。
 
 **策略写者与校验者统一。** `cognition.STRATEGY_REVISION_ACTORS = (R3,R4,R5,R6,R11,CIE)` 是唯一权威：
 Meta-Controller（`CIE`）负责写入，R14 只提出建议（`SV6`）。写入前**先整组校验**（`SV1`/`SV3`/`SV5`/
@@ -181,23 +159,10 @@ Meta-Controller（`CIE`）负责写入，R14 只提出建议（`SV6`）。写入
 `telemetry` 保存在 `priors` 与 `note` 中）。同一 `(kind, subject, at_state_version, after)` 事件幂等，
 重复提交不产生重复记录。
 
-**post-update Assurance 生命周期。** 操作手册见 [loop-assurance-review.md](loop-assurance-review.md)
-（R7 如何取上下文、四项检查各自审什么、如何用 `assurance-store` 提交、如何处理 STALE/SUPERSEDED/复审；
-`UNKNOWN` 记录阻断与复审条件、不重复送审）。正式审核产物放在
-`<route>/assurance/outcome/<analysis_id>.json`（派生产物，canonical 仍是唯一科学权威，R7 拥有审核）：
-
-| 状态 | 判据 | Loop 行为 |
-|---|---|---|
-| `PENDING` | 无产物 / 产物非法 | R7 审查任务；依赖它的 planned 实验必须等 |
-| `VERIFIED` | 真实 `decision_gate()` 返回 `PASS` | 消费并推进到下一项合法动作 |
-| `FAILED` | 有检查项 FAIL | `HOLD`（`assurance_failed`），不得继续 |
-| `STALE` | state/analysis 摘要与当前状态不再匹配 | 视为需重新审核（待办），**不得复用** |
-| `UNKNOWN` | 产物存在但结论未决 | `HOLD`（`assurance_unknown`）：记录阻断原因与复审条件，**不重复送审**；只有摘要变化、相关证据/分析变化或显式 `--force` 才重新触发 |
-| `SUPERSEDED` | `decision_gate` 判定已有更晚结果重评其目标 | 无需自身审核，不阻塞后续动作 |
-
-阶段顺序：凭证受损 → 缺失分析(R9.O) → Assurance FAIL → **依赖未完成审核的 planned 实验（HOLD）** →
-独立 planned 实验（可推进并附带 `assurance_pending`）→ Consolidate（投影过期时一次）→ 待办审核 →
-Scheduler 合法动作 → HOLD。**Loop 永不自行生成 Assurance**；缺审核时只能是待办或 HOLD。
+**post-update Assurance 是可选审查。** 操作手册见 [loop-assurance-review.md](loop-assurance-review.md)：
+R7 读 state、结果记录、证据与规范，做四项检查，给 PASS / FAIL / UNKNOWN。它**不启动实验、不释放
+资源、不阻塞其他实验**。`FAIL` 时转 R10 处置。`UNKNOWN` 记录阻断原因与复审条件，不重复送审。
+`T0` 上限不变：LLM reviewer 不升级 Claim / Evidence / Verification Tier。
 
 ## 6. Strategy Decision Adapter：让建议进入真实动作选择
 
@@ -207,8 +172,7 @@ Scheduler 合法动作 → HOLD。**Loop 永不自行生成 Assurance**；缺审
 
 1. **优先级不动**：最优层仍由 `EIG ÷ cost` 决定（复用 `EIG_WEIGHT`/`COST_WEIGHT`）。
 2. **只在同层重排**：建议只能改变最优层内部的顺序，不得把低层动作提到高层。
-3. **只重排合法动作**：`execution_gate.scheduler_check` 报错的动作、`execution_blocked_by`
-   非空的动作一律排除。
+3. **只重排合法动作**：状态与遥测对不上的动作、目标实验已经消失的动作一律排除。
 4. **亲和度只看声明字段**：动作 `target` 指向的 `hypotheses[].operator`/`island` 与建议一致，
    或 `uncertainties[].cheapest_discriminating_test` 正是该动作；**不从散文推断**。
 5. **with / without memory 对照**：同一 state、同一合法动作集下比较顺序与选择，
@@ -224,7 +188,7 @@ Scheduler 合法动作 → HOLD。**Loop 永不自行生成 Assurance**；缺审
 9. **`apply` 命名歧义已消除**：`strategy_memory apply` 明确只输出建议（`writes: []` + 说明），
    要进入调度请用 `decide [--record]`。
 
-**边界**：适配器不得修改固定优先级、Research Contract、证据资格、AALG 预算、研究锚点或执行权限；
+**边界**：适配器不得修改固定优先级、Research Contract、证据资格、研究锚点或授权边界；
 保留 exploration floor、问题结构作用域与算子重启条件，**不永久封禁失败算子**。
 
 ## 7. 验证等级（必须分开报告）
@@ -262,7 +226,7 @@ Scheduler 合法动作 → HOLD。**Loop 永不自行生成 Assurance**；缺审
 ## Preset 库与 Intent Router 的 L0 表述
 
 > 以下内容自 v2.2.0 起从 `SKILL.md` 的 L0 常驻核心迁出，本节为该规则的**权威落点**。
-> L0 只保留可判定的短约束与本节指针。来源：`SKILL.md` §1.10。
+> L0 只保留可判定的短约束与本节指针。来源：`SKILL.md` §1。
 
 **用户说人话，Router 选协议。** 内容包（`shared-contract.md` + `preset-registry.json` +
 `presets/<id>.md` 16 份独立协议 + `router-fixtures.json`）已集成；`scripts/preset_router.py` 是可执行
@@ -302,10 +266,10 @@ python3 scripts/preset_router.py run --preset loop-health-check --state <researc
 环境若不调用它，只能得到推荐。用户主动预设按权限层分流：`plan`/`audit` 等**不能改科学事实**的协议可直接自动触发；
 `paradigm-escape`（受控 Discovery）只有在 `preset_router.py authorize --scope discovery_only`
 授权后才可自动触发，否则只产生 `recommended_only` 建议；授权**不覆盖** execute，
-故不会自动启动 GPU、不会改主锚点、不绕过证据门禁；`research-audit` 默认只读，
+故不会自动启动 GPU、不会改主锚点、不绕过科学判定；`research-audit` 默认只读，
 写 `assurance[]` 必须显式经 R7 写回。
 **四条硬规则：** ① 只读提问不升级为执行、否定表达不触发（否定按**分句**作用，逗号后的请求不被吞掉）；
-② 同一 `(state_version, preset, 信号指纹)` 只允许一次，冷却/上限超限即 `HOLD` 交人裁决，且**不刷新 AALG 预算**；
+② 同一 `(state_version, preset, 信号指纹)` 只允许一次，冷却/上限超限即 `HOLD` 交人裁决，且控制平面不被改写；
 ③ 工程故障（OOM/NaN/崩溃）只做修复路由，**不得写成科学否证**；④ 自进化只改既有授权的策略记忆，
 必须经 Strategy Decision Adapter 改变下一轮**真实动作选择**（同 `EIG ÷ cost` 层内重排 + `scheduler.strategy_decisions[]` 遥测），
 改不动就记录原因；被采纳 ≠ 研究能力提升。

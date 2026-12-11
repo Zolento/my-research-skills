@@ -1,6 +1,6 @@
 # Changelog — research-lifecycle-protocol
 
-本文件记录 Research Lifecycle Protocol 的正式发行历史。**当前正式稳定版：2.5.0**。
+本文件记录 Research Lifecycle Protocol 的正式发行历史。**当前正式稳定版：3.0.0**。
 版本序列从 1.0.0 重新建立；此前的 v1.x / v2.x 是同一组件的公开开发迭代记录，原样保留、不改写。
 
 格式：`## <version> — <date>`，条目分为 Added / Changed / Fixed / Security / Docs。
@@ -103,6 +103,39 @@
 - `references/research-state-policy.md`、`references/evidence-outcome-contract.md`、
   `references/phase-r9-r11-experiment-loop.md`、`references/subagent-context.md`
   与 `SKILL.md` §1.5 同步为多派发语义。
+
+## 3.0.0 — 2026-12-11
+
+**科研优先重构。** 删除实验签发、执行许可、GPU 时预算、重试上限、实验等级与强制证据事务，
+保留并强化科研能力。
+
+### Removed
+
+- `execution_gate.py`（PEIG/AALG、派发身份、人工豁免、预算与配额）、`experiment_execute.py`
+  （issue / receipt / consume / seal / 二次签发）、`evidence_outcome.py`（packet / analysis /
+  audit 事务、outcome policy、执行释放）、`operational_reconcile.py`（调度与事务对账门禁）。
+- Schema 与模板：`preflight-protocol`、`execution-manifest`、`scheduler`、`evidence-outcome-*`。
+- 规则：`state_check` 的 V11（stage 分级）与 V15（elite 配额）；S3 不再要求 `stage`；
+  V21 不再要求 `preregistration`；S4/V6/V7/V13/V14/V16/V17/V18/V19/V20 把缺失的可选字段视为
+  「没写」而不是违规。
+- `layout_guard` 不再要求 XID 依赖 preregistration / manifest / receipt，实验身份以目录或
+  状态记录为准。
+- 调度器、EIG、预注册、证据等级不再参与任何执行许可；`strategy_memory` 的调度判定改为建议。
+
+### Added
+
+- `scripts/experiment_run.py`：XID 分配、结果目录、运行元数据（命令、Git 状态、环境、种子、
+  配置、checkpoint 来源）、日志与状态记录。不做许可判断。
+- `scripts/records.py`：稳定摘要与「观测必须绑定来源」的可复用小工具。
+- `release_check` 新步骤：无门禁残留、真实实验工作流、旧项目兼容。
+
+### Docs
+
+- `SKILL.md` 重写为科研优先的 L0：八条科研原则、统一实验流程（6 步）、能力索引、最小记录。
+- 删除 `evidence-outcome-contract`、`evidence-outcome-analysis`、`execution-identifiability`、
+  `scheduler-policy`；重写 `operational-autonomy-policy`、`phase-r8`、`phase-r9-r11`、
+  `execution-checklist`。
+- 新增 `docs/releases/v3.0.0.md`。
 
 ## 2.5.0 — 2026-11-21
 

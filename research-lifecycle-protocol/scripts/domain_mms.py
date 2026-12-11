@@ -12,12 +12,14 @@ mechanism it can still change. MMS provides:
 2. **A concrete method-candidate contract** (``MM1``–``MM8``): a candidate must name the
    failed mechanism, the mathematical object or optimization rule it changes, a
    falsifiable expected effect under the frozen SSL boundary, an equal-capacity control,
-   the nearest prior work with a stated delta, and the anchor it serves.
+   and the nearest prior work with a stated delta. Anchor alignment is *advisory* prose,
+   not a mechanical precondition: challenging an anchor is a user decision, not a
+   candidate-validation failure.
 
-MMS never launches experiments, never relaxes a gate and never touches canonical state.
-Its candidates enter the existing Insight-to-Method pipeline (sketch → candidate →
-preference → contract → minimal test) and still need R8's evidence and identifiability
-rules before anything is frozen.
+MMS never launches experiments, never holds a dispatch and never touches canonical
+state. Its candidates enter the existing Insight-to-Method pipeline (sketch → candidate
+→ preference → contract → minimal test); the mechanical checks only reject candidates
+whose scientific content is vague or physically over-claims.
 
 CLI::
 
@@ -82,19 +84,6 @@ MECHANISM_TO_DIRECTIONS: Dict[str, Tuple[str, ...]] = {
 def _items(state: Dict[str, Any], key: str) -> List[Dict[str, Any]]:
     value = state.get(key) if isinstance(state, dict) else None
     return [item for item in (value or []) if isinstance(item, dict)]
-
-
-def failure_count_for_mechanism(state: Dict[str, Any], mechanism: str) -> int:
-    """Independent failure records structurally linked to a mechanism token."""
-    if mechanism not in dg.MECHANISMS:
-        return 0
-    count = 0
-    for failure in _items(state, "failures"):
-        text = str(failure.get("mechanism") or failure.get("finding") or
-                   failure.get("statement") or "").strip().lower()
-        if mechanism.replace("_", " ") in text or mechanism in text:
-            count += 1
-    return count
 
 
 def _scope_tokens(scope: str) -> set:
@@ -216,18 +205,56 @@ def _text(value: Any) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
+#: Advisory (non-blocking) rule ids. ``MM3b-review`` records a scope-relationship
+#: observation for a human/reviewer; it is not a physics violation and must never be
+#: turned into a validation failure.
+ADVISORY_PREFIXES: Tuple[str, ...] = ("MM3b-review",)
+
+
+def is_advisory(problem: Any) -> bool:
+    """True when a rule result is a note, not a hard candidate violation."""
+    return any(str(problem).startswith(prefix) for prefix in ADVISORY_PREFIXES)
+
+
+def hard_errors(problems: Sequence[str]) -> List[str]:
+    """Only the blocking violations; advisory notes are excluded."""
+    return [item for item in problems if not is_advisory(item)]
+
+
+def advisory_notes(problems: Sequence[str]) -> List[str]:
+    """Only the advisory notes (never fail a candidate on these)."""
+    return [item for item in problems if is_advisory(item)]
+
+
 def candidate_errors(candidate: Any, *, profile_config: Optional[Dict[str, Any]] = None,
                      state: Optional[Dict[str, Any]] = None,
                      tag_records: Sequence[Dict[str, Any]] = (),
                      route_dir: Any = None) -> List[str]:
-    """Mechanical rules MM1–MM8 plus the repeat/limit guards (MM3a/MM3b/MM8a).
+    """Mechanical rules MM1–MM8 plus the physical-limit guard (MM3b).
 
-    ``tag_records`` are the route's TAG events (see ``domain_guard.load_events``); the
-    CLI loads them from ``--state``'s route so the same check runs offline.
+    The returned list may contain *advisory* entries (currently ``MM3b-review``).
+    Callers deciding acceptance must use :func:`hard_errors`; the CLI and the replay
+    harness do exactly that.
+
+    ``profile_config`` is the active domain profile config. When it is omitted the GT
+    boundary is unknown, so the SSL-boundary statement is required (fail closed)
+    rather than silently skipped. Callers that know the route may pass ``route_dir``
+    and the active profile config is loaded from it.
     """
     problems: List[str] = []
     if not isinstance(candidate, dict):
         return ["候选顶层必须是对象"]
+    if profile_config is None and route_dir is not None:
+        # Do not silently disable the SSL-boundary science check when the caller
+        # forgot to pass the config: resolve it from the route when possible.
+        try:
+            _pid, _report = dp.active_profile(
+                pathlib.Path(route_dir).expanduser() / "research-state.json",
+                state=state)
+            if _report.active:
+                profile_config = _report.config
+        except Exception:
+            profile_config = None
     if candidate.get("_schema") not in (CANDIDATE_SCHEMA,
                                         "research-idea-pipeline/method-candidate@1"):
         # I2M candidates keep their own schema; the domain review runs on them in place
@@ -245,16 +272,9 @@ def candidate_errors(candidate: Any, *, profile_config: Optional[Dict[str, Any]]
                         f"（{dg.MECHANISMS}）；新机制先登记 other_declared")
     if mechanism == "other_declared" and not _text(candidate.get("mechanism_evidence")):
         problems.append("MM3: other_declared 机制必须附 mechanism_evidence（R7/R10 确认依据）")
-    # MM3a — repeated failures on one mechanism need a scope change, not a rename.
-    if state is not None and mechanism:
-        count = failure_count_for_mechanism(state, mechanism)
-        if count >= 2 and not _text(candidate.get("scope_change_justification")):
-            problems.append(
-                f"MM3a: 机制 {mechanism} 已有 {count} 条独立失败记录；换名重试被拒绝——"
-                "候选必须声明 scope_change_justification（新作用域/新机制假设）")
     # MM3b — a verified physical limit bounds what may be claimed, not what may be
     # tried. The candidate must justify its scope against the limit's recorded scope;
-    # when the two scopes are structurally disjoint the guard downgrades to a review
+    # when the two scopes are structurally disjoint the guard emits an advisory review
     # note instead of auto-rejecting (7.4: a limit proven for one sampling regime must
     # not veto another regime's candidate).
     limit = physical_limit_for(tag_records, mechanism) if mechanism else None
@@ -310,35 +330,26 @@ def candidate_errors(candidate: Any, *, profile_config: Optional[Dict[str, Any]]
         problems.append("MM7: nearest_prior_work.delta 缺失：与最接近工作的实质差异是什么？")
 
     boundary = candidate.get("ssl_boundary_compliance")
-    gt_free = isinstance(profile_config, dict) and \
-        isinstance(profile_config.get("gt"), dict) and \
-        profile_config["gt"].get("available") is False
+    gt_free = profile_config is None or (
+        isinstance(profile_config, dict) and
+        isinstance(profile_config.get("gt"), dict) and
+        profile_config["gt"].get("available") is False)
     if gt_free:
         if not isinstance(boundary, dict) or not _text(boundary.get("statement")):
-            problems.append("MM8: 严格 GT-free 项目必须声明 ssl_boundary_compliance.statement"
-                            "（预期改善如何落在冻结的自监督信息边界内）")
+            if profile_config is None:
+                problems.append(
+                    "MM8: GT 边界未知，按 GT-free 保守处理：必须声明 "
+                    "ssl_boundary_compliance.statement（预期改善如何落在自监督信息边界内）")
+            else:
+                problems.append(
+                    "MM8: 严格 GT-free 项目必须声明 ssl_boundary_compliance.statement"
+                    "（预期改善如何落在冻结的自监督信息边界内）")
         if isinstance(boundary, dict) and boundary.get("uses_gt_for_selection") is True:
             problems.append("MM8: ssl_boundary_compliance.uses_gt_for_selection 不得为 true")
 
     if route_dir is not None:
         problems.extend(duplicate_candidate_errors(candidate, route_dir))
-    anchor = _text(candidate.get("anchor_alignment"))
-    contract = state.get("contract") if isinstance(state, dict) and         isinstance(state.get("contract"), dict) else {}
-    anchor_name = _text(contract.get("primary_anchor"))
-    if not anchor:
-        problems.append("MM8: 缺少 anchor_alignment：候选服务于哪个主锚点/研究决定？")
-    elif anchor_name and anchor_name.lower() not in anchor.lower():
-        # A challenging candidate is allowed to argue the anchor itself — but only
-        # explicitly, and the decision stays with the user (RLP §0.2).
-        if candidate.get("anchor_change_requested") is True:
-            if not _text(candidate.get("anchor_change_justification")):
-                problems.append(
-                    "MM8a: anchor_change_requested=true 必须附 "
-                    "anchor_change_justification（证据 + 为什么现有锚点不再成立）；"
-                    "改主锚点仍由用户授权（C 类），候选只是 challenging 证据")
-        else:
-            problems.append(f"MM8: anchor_alignment 未引用项目主锚点（{anchor_name!r}）；"
-                            "若候选意在挑战锚点，请显式声明 anchor_change_requested=true")
+    return problems
 
     return problems
 
@@ -367,17 +378,11 @@ def _selftest() -> int:
                                           "measurement_identity": {"fields": "subject/slice/volume/acquisition", "mask_sharing_allowed": True}},
                 "acs": {"usage": "frozen"}},
         "model_selection": {"protocol": "omega_val", "uses_gt": False},
-        "frozen": {"components": ["backbone"], "forbidden_changes": []},
         "metrics": {"primary": {"name": "nmse", "threshold": 0.02,
-                                "direction": "lower_is_better",
-                                "preregistration_ref": "X1",
-                                "frozen_before_results": True,
-                                "frozen_at_state_version": 1}},
-        "resources": {"gpu_hours_budget": 1},
+                                "direction": "lower_is_better"}},
     }
-    state2 = dp.bind_metric_contract(config, {"state_version": 2, "experiments": [
-        {"id": "X1", "status": "running", "parent": None, "stage": "X2",
-         "claim_targeted": [], "preregistration": {"frozen_at_state_version": 1}}]})
+    state2 = {"state_version": 2,
+              "experiments": [{"id": "X1", "status": "running"}]}
     expect("profile 配置合法（供 MM 用）", not dp.validate(config, state=state2))
 
     good = {
@@ -392,12 +397,11 @@ def _selftest() -> int:
         "nearest_prior_work": {"reference": "CT-FM prior (2026)", "delta": "测量条件化加权"},
         "ssl_boundary_compliance": {"statement": "只用 Θ 输入与 Λ 损失",
                                     "uses_gt_for_selection": False},
-        "anchor_alignment": "microvascular structure recovery (primary_anchor)",
         "mechanism_evidence": "",
     }
-    state = {"state_version": 2, "contract": {"primary_anchor": "structure recovery"},
-             "experiments": state2["experiments"]}
-    expect("完整候选通过", not candidate_errors(good, profile_config=config, state=state),
+    state = {"state_version": 2, "experiments": state2["experiments"]}
+    expect("完整候选在无预注册/预算/阶段状态下通过",
+           not candidate_errors(good, profile_config=config, state=state),
            str(candidate_errors(good, profile_config=config, state=state)))
     bad = json.loads(json.dumps(good))
     bad["direction"] = "融合注意力"
@@ -412,10 +416,6 @@ def _selftest() -> int:
     expect("无等容量对照被拒", "MM6" in rules)
     expect("无实质差异被拒", "MM7" in rules)
     expect("GT-free 却用 GT 选择被拒", "MM8" in rules)
-    noanchor = json.loads(json.dumps(good))
-    noanchor["anchor_alignment"] = "与主锚点无关的表述"
-    found2 = candidate_errors(noanchor, profile_config=config, state=state)
-    expect("锚点不一致被拒", any(item.startswith("MM8") for item in found2), str(found2))
     gt_full_config = json.loads(json.dumps(config))
     gt_full_config["gt"] = {"available": True, "usage": "development"}
     no_boundary = json.loads(json.dumps(good))
@@ -423,6 +423,20 @@ def _selftest() -> int:
     expect("GT 可用时边界声明可选",
            not any(item.startswith("MM8") and "ssl_boundary" in item
                    for item in candidate_errors(no_boundary, profile_config=gt_full_config)))
+    # MM3b-review is advisory: it is returned for the reviewer but is not blocking.
+    limit_record = {"mechanism": "undersampling_information",
+                    "tag_class": "PHYSICAL_LIMIT_WITH_SCOPE",
+                    "physical_limit": {"scope": ">=20x microvessel"},
+                    "scope": ">=20x microvessel"}
+    advisory_candidate = json.loads(json.dumps(good))
+    advisory_candidate["target_failure_mechanism"] = "undersampling_information"
+    advisory_candidate["scope"] = "6x cortex large vessels"
+    found3 = candidate_errors(advisory_candidate, profile_config=config, state=state,
+                              tag_records=[limit_record])
+    expect("MM3b-review 是 advisory 而非硬错误",
+           any(is_advisory(item) for item in found3) and not hard_errors(found3),
+           str(found3))
+    expect("advisory 与 hard 分流", advisory_notes(found3) and not hard_errors(found3))
 
     with tempfile.TemporaryDirectory() as temp:
         route = pathlib.Path(temp)
@@ -495,8 +509,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         problems = candidate_errors(candidate, profile_config=profile.config,
                                     state=state if isinstance(state, dict) else None,
                                     tag_records=records)
-        if problems:
-            for item in problems:
+        blocking = hard_errors(problems)
+        for note in advisory_notes(problems):
+            # MM3b-review is a scope note for the reviewer, not a failure.
+            print(f"[note] {note}", file=sys.stderr)
+        if blocking:
+            for item in blocking:
                 print(f"[FAIL] {item}", file=sys.stderr)
             return EXIT_HARD
         print("[ok] 候选满足 MM1—MM8（进入 I2M 仍需既有证据与可识别性规则）")

@@ -173,14 +173,29 @@ class TestLoopLevelWiring(ContinuityCase):
         self.assertIn("Research Resume", step["resume_decision"]["route"])
         self.assertFalse(step.get("hold_reason") == "cold_handoff_required")
 
-    def test_the_loop_holds_an_unhanded_legacy_route_instead_of_running_research(self):
+    def test_the_loop_reports_an_unhanded_legacy_route_instead_of_pretending_it_resumed(self):
+        """v3.0：Loop 不再 HOLD，但接管缺口必须在出口被点名，且不得伪造接管记录。
+
+        旧实现用 `step == "HOLD"` 停下整个 Loop；v3.0 删除了 loop 的 hold 机制，改由
+        `resume_decision` 与 note 承载同一件事。科学的约束没有放松：历史路线在真正接管
+        之前不得被当成正常的 Research Resume，也不得顺手写一份 handoff 记录。
+        """
         history = self.route / "history"
         history.mkdir(parents=True, exist_ok=True)
         (history / "0001.json").write_text(json.dumps({"state_version": 1}), encoding="utf-8")
         step = pr._loop_step(self.ctx())
-        self.assertEqual(step["step"], "HOLD")
-        self.assertEqual(step["hold_reason"], "cold_handoff_required")
-        self.assertIn("Cold Handoff", step["action"])
+        # 接管缺口被报告，且分类为 Cold Handoff（不是 Research Resume）
+        self.assertIn("Cold Handoff", step["resume_decision"]["route"])
+        self.assertTrue(step["resume_decision"]["bootstrap_forbidden"])
+        self.assertIsNone(step["resume_decision"]["handoff_record"])
+        self.assertTrue(any("Cold Handoff" in note and "legacy_handoff.py take" in note
+                            for note in step["notes"]), step["notes"])
+        # Loop 不因接管未完成就停下（hold 已废弃），但也不得把接管写成已完成
+        self.assertFalse(step["blocked"])
+        self.assertFalse(step["hold"])
+        self.assertIsNone(step["hold_reason"])
+        self.assertFalse((self.route / cg.COGNITION_DIRNAME / lh.HANDOFF_NAME).exists(),
+                         "Loop 不得凭推测写一份接管记录")
 
     def test_a_completed_handoff_returns_to_normal_research(self):
         history = self.route / "history"
@@ -192,15 +207,25 @@ class TestLoopLevelWiring(ContinuityCase):
                                                      encoding="utf-8")
         step = pr._loop_step(self.ctx())
         self.assertNotEqual(step.get("hold_reason"), "cold_handoff_required")
+        self.assertIn("Research Resume", step["resume_decision"]["route"])
         self.assertEqual(step["phase"], "I2M")
 
-    def test_an_unreadable_state_holds_without_rebuilding(self):
+    def test_an_unreadable_state_goes_to_recovery_and_is_not_rebuilt(self):
+        """状态不可读时必须走既有恢复链，不得重建 state，也不得按 Bootstrap 处理。"""
         ctx = self.ctx()                        # build the context while the file is valid
         self.state_path.write_text("{not json", encoding="utf-8")
         ctx["state"] = {}                       # the classifier reads the file, not this dict
         step = pr._loop_step(ctx)
-        self.assertEqual(step["hold_reason"], "state_recover_required")
+        self.assertIn("Recover/HOLD", step["resume_decision"]["route"])
+        self.assertTrue(any("不可读" in note and "不要重建 state" in note
+                            for note in step["notes"]), step["notes"])
         self.assertNotIn("Bootstrap", step["action"])
+        self.assertNotIn("Bootstrap", " ".join(step["notes"]))
+        # v3.0 删除了 loop hold；恢复要求由 resume_decision/note 承载，而不是把 Loop 停住。
+        self.assertFalse(step["blocked"])
+        self.assertFalse(step["hold"])
+        # 证据本身没被「修好」或覆盖：不可读的文件原样保留，交给恢复流程。
+        self.assertEqual(self.state_path.read_text(encoding="utf-8"), "{not json")
 
 
 class TestEntryClassification(ContinuityCase):

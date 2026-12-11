@@ -257,7 +257,7 @@ R3—R6 / R8 为 P1。
 
 **单值约束（2026-10-06 追加）：** `O` / `T` / `R` **各为单值**。若多个轴同时成立，
 取**主导**的那一个写进枚举字段，其余在叙事正文里说明；**不得**写 `Method+Evaluation`
-这类拼接值（与 `core_goal` 的单值纪律一致，见 SKILL.md §0.1 规则 1）。
+这类拼接值（与 `core_goal` 的单值纪律一致，见 `references/project-intake.md` 的 anchor 单值纪律）。
 
 该条与 [../SKILL.md](../SKILL.md) §0.1 规则 1 的 `core_goal` 单值纪律一致。
 
@@ -278,7 +278,7 @@ R3—R6 / R8 为 P1。
 | `conditional` | 需补指定证据后才支持（必须写明补什么） |
 | `not-eligible` | 现有证据不支持；**不得**据此 anchor 组织叙事 |
 
-**anchor 枚举沿用 SKILL.md §0.1：** 理论 / 性能 / 现象 / 基准 / 可行性 / 负结果。
+**anchor 枚举沿用 `references/project-intake.md`：** 理论 / 性能 / 现象 / 基准 / 可行性 / 负结果。
 
 **必须与目标锚点绑定（第十三轮）：** 项目里存在某条 `supported` claim **不等于**目标 anchor
 eligible —— 该 claim 必须能追溯到目标锚点或其目标指标（`contract.target_metric`），或由测量该

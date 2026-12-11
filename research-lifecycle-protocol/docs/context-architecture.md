@@ -94,10 +94,10 @@ Skill 入口、科研哲学、权限规则、Router 说明、R0—R14 全部阶�
   "required": ["presets/research-loop.md", "shared-contract.md"],
   "conditional": [
     {"when": "evidence_qualification",
-     "load": ["references/evidence-outcome-analysis.md", "references/evidence-policy.md"]},
+     "load": ["references/evidence-policy.md", "references/evidence-policy.md"]},
     {"when": "method_synthesis", "load": ["references/insight-to-method-policy.md"]}
   ],
-  "deep_references": ["references/scheduler-policy.md#next_action_policy"],
+  "deep_references": ["references/phase-r9-r11-experiment-loop.md#next_action_policy"],
   "domain_extensions": ["mri-reconstruction"],
   "forbidden": ["presets/*.md（除本预设）", "scripts/*.py 源码全文", "references/ 全语料"]
 }

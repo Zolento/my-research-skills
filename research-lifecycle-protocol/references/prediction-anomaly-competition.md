@@ -320,7 +320,7 @@ The `zero_streak` is read from `scheduler.json`'s `eig_calibration.records`; it 
 a historical prediction. The result always carries
 `independent_exploration_allowed: true`, because ordinary unknowns, unverified mechanisms and
 the existence of candidates are not global blockers
-([scheduler-policy.md](scheduler-policy.md) §3.1). Pre-execution capacity, intervention
+([phase-r9-r11-experiment-loop.md](phase-r9-r11-experiment-loop.md) §3.1). Pre-execution capacity, intervention
 strength, identifiability and resource checks are unchanged.
 
 ## 6. Insight card
