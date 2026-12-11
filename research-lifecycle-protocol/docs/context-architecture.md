@@ -69,7 +69,7 @@ Skill 入口、科研哲学、权限规则、Router 说明、R0—R14 全部阶�
 | 约束 | 谁执行 | 模型需要读到什么 |
 |---|---|---|
 | 八类对象与引用完整性（S1—S7 / V1—V24） | `state_check.py` | 只需知道它会跑，且硬违规须为 0 |
-| 执行可识别性与 PEIG/AALG | `experiment_execute.py` | 只需知道正式 X3/X4 需要 PEIG PASS |
+| 执行前的科学条件 | `state_check.py` / `domain_profile.py` | 只需知道物理与数据边界；没有执行许可环节 |
 | 证据资格 | `evidence_outcome.py` | 只需知道**唯一**资格入口是它 |
 | 领域边界（DP / TG / MM） | `domain_guard.py` / `domain_profile.py` / `domain_mms.py` | 只需知道「没读规则 ≠ 不受约束」 |
 | 结构等价与近邻（EQ / NN） | `structural_equivalence_check.py` | 只需知道它是 Gate |

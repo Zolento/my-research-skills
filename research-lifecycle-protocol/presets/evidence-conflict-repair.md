@@ -25,7 +25,7 @@
   - state_check 引用/失效/可信度违规
   - 支持列表与状态矛盾
   - 证据已失效仍被引用
-- 自动触发（`recover`，需先过防重入守卫）：信号 `evidence_conflict`, `state_integrity`；前提：conflict_present。同一失败可以自由重试；只有反复失败且无新信息时才建议换方法。
+- 自动触发（`recover`）：信号 `evidence_conflict`, `state_integrity`；前提：conflict_present。同一失败可以自由重试；只有反复失败且无新信息时才建议换方法。
 - registry 声明：`event_or_manual`；自然语言示例：「实验结果和 evidence 对不上」、「修复 claim 和 memory 冲突」、「repair evidence conflict」
 - 不触发的情形：显式否定、意图歧义、只陈述问题而无执行请求（先只读诊断并要求确认）。
 

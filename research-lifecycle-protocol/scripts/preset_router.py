@@ -20,8 +20,8 @@ Three operational problems, none of which needs a new pipeline:
 
 **No second research pipeline.** Every preset names the existing stages, scripts and gates it
 reuses; the router never invents state, never upgrades evidence and never grants execution
-authority. `Research State` stays canonical, the CIE projections stay derived, and
-`PEIG` / `AALG` / the R8 contract keep their authority.
+authority. `Research State` stays canonical and the CIE projections stay derived. There is no
+approval subsystem: an experiment needs no receipt, budget or scheduler entry to run.
 
 Rule namespace `PR1`—`PR12`; `S`/`V`, `CM`, `PC`, `SV`, `RP`, `LH`, `EO`, `EX`, `RE`, `EQ`/`NN`
 keep their own identities.
@@ -268,17 +268,24 @@ ENFORCEMENT: Tuple[Dict[str, Any], ...] = (
             "接着自动跑", "继续跑别停", "继续科研", "持续跑 loop"),
         en=("run the loop", "keep researching", "autonomous research", "continue the loop",
             "run autonomously", "keep going until", "loop until"),
-        intent_zh="在既有 R0—R14 与硬门禁内，按 Recall→Understand→Discover→Predict→Intervene→"
-                  "Verify→Revise→Consolidate→Loop 持续推进，直到停止条件出现",
-        intent_en="run the CIE scientific loop inside the existing stages and gates",
-        applies_when=("用户明确要求自动/持续推进", "状态与证据完整，硬门禁可通过"),
-        requires=("research-state.json", "contract", "scheduler", "cognition/index.json"),
+        intent_zh="按科研需要循环推进：读当前问题与必要历史 → 选下一步 → 设计/实现 → 基本复核"
+                  "与预跑 → 执行 → 分析结果 → 进入下一轮。需要预测竞争、独立验证或证据认证时"
+                  "再调用对应能力，不要求每轮走完整 R0—R14",
+        intent_en="loop on the real research question: read, choose, design, verify, run, "
+                  "analyse, repeat; call prediction/evidence tools only when the science needs them",
+        applies_when=("用户明确要求自动/持续推进", "有可执行的科研下一步"),
+        # scheduler / cognition 只是可选投影：缺失或陈旧不影响继续科研
+        requires=("research-state.json",),
         reuses=("cognition", "prediction_compare", "strategy_memory", "state_check"),
-        writes=("research-state.json（只经既有 R 阶段与门禁）", "cognition/ 投影", "执行账本"),
-        allowed=("调用既有阶段与脚本", "在 PEIG/AALG 授权内执行实验"),
-        forbidden=("绕过 R8/R9.O/R10 的证据门禁", "自行改写 contract/锚点", "刷新 AALG 诊断预算"),
-        outputs=("loop_state", "next_action", "evidence_delta", "changed_decision", "hold_reason"),
-        stops=("预算或配额耗尽", "证据冲突未解", "需要人类裁决", "连续无决策变化"),
+        writes=("research-state.json（重要科研认识变化时更新）", "cognition/ 投影（可选）"),
+        allowed=("自行设计并执行实验（用户授权范围内）", "重跑、补跑、换服务器继续同一 XID",
+                 "按科学判断选择下一步，不依赖调度器排序"),
+        forbidden=("越过用户授权范围执行（服务器/数据/时间）",
+                   "把历史预算或配额当作当前限制", "自行改写研究锚点",
+                   "把工程失败写成科学否证"),
+        outputs=("next_action", "experiment_or_analysis", "changed_decision", "stop_reason"),
+        stops=("科学问题已解决或明确无下一步", "需要人类裁决的科研方向选择",
+               "用户要求结束", "真实资源不可用（非历史预算）"),
     ),
     _preset(
         id="paradigm-escape", name_zh="范式逃逸", name_en="Paradigm Escape",
@@ -317,7 +324,7 @@ ENFORCEMENT: Tuple[Dict[str, Any], ...] = (
         reuses=("legacy_handoff", "cognition", "state_check", "prediction_compare"),
         writes=("cognition/index.json", "cognition/context-brief.md", "handoff 报告"),
         allowed=("重建认知投影", "报告未完成任务与阻塞", "调用 legacy_handoff detect/audit"),
-        forbidden=("修改 canonical 科学事实", "重置 state_version/锚点/预算", "补造历史预测"),
+        forbidden=("修改 canonical 科学事实", "重置 state_version/锚点", "补造历史预测"),
         outputs=("recovered", "unrecovered", "in_flight", "blockers", "next_action"),
         stops=("严重兼容性错误（LH blocking）", "状态无法解析"),
     ),
@@ -359,7 +366,7 @@ ENFORCEMENT: Tuple[Dict[str, Any], ...] = (
         writes=("审查报告", "assurance[] 提案（写回由 R7 执行）"),
         allowed=("报告 flaw、kill condition 与判别实验", "复用既有验证器给出规则号",
                  "在显式请求（--apply）时产出 assurance[] 提案，交 R7 写回"),
-        forbidden=("执行 Discovery（R3—R6）", "改写证据或 claim 状态", "消耗实验预算",
+        forbidden=("执行 Discovery（R3—R6）", "改写证据或 claim 状态", "越权执行实验",
                    "因用户只说「审查」而隐式写 canonical"),
         outputs=("findings", "severity", "kill_conditions", "discriminating_tests"),
         stops=("审查完成即停（不自动转执行）",),
@@ -418,7 +425,7 @@ ENFORCEMENT: Tuple[Dict[str, Any], ...] = (
         reuses=("prediction_compare", "cognition", "strategy_memory"),
         writes=("诊断记录", "scheduler 只读"),
         allowed=("选择判别干预或行为切换", "记录边界并停手"),
-        forbidden=("仅凭一次负结果判定理论失败", "生成新解释来抢救旧机制", "刷新诊断预算"),
+        forbidden=("仅凭一次负结果判定理论失败", "生成新解释来抢救旧机制", "用诊断次数自我设限"),
         outputs=("switch_action", "witness", "next_intervention", "stop_reason"),
         stops=("结构性不可区分且与决策无关（记录边界并停）",),
         auto={"signals": ("stagnation", "pseudo_progress"), "requires": "stagnation_detected"},
@@ -1096,10 +1103,18 @@ def resolve(
 # Machine-readable signals (the trigger engine's only inputs)
 # ---------------------------------------------------------------------------
 
+#: 真实执行环境故障：OOM、驱动、磁盘、依赖。这些是已经发生的工程事实，可以触发资源排查。
 RESOURCE_TOKENS: Tuple[str, ...] = (
-    "oom", "out of memory", "cuda", "gpu", "cudnn", "nccl", "disk", "quota", "no space",
+    # 注意：只有「故障」词，不含 "gpu" —— 提到 GPU 不等于 GPU 坏了。
+    "oom", "out of memory", "cuda", "cudnn", "nccl", "disk", "no space",
     "dependency", "dependencies", "import error", "modulenotfound", "environment",
-    "显存", "内存不足", "磁盘", "配额", "依赖", "环境", "驱动",
+    "显存", "内存不足", "磁盘", "依赖", "环境", "驱动",
+)
+
+#: v3.0 已删除的管理性限制（旧配额、旧预算耗尽）。它们只是历史字符串，
+#: 不能证明现在没有资源，因此不参与「当前资源不可用」的判断。
+LEGACY_LIMIT_TOKENS: Tuple[str, ...] = (
+    "quota", "budget", "budget exhausted", "配额", "预算", "额度",
 )
 
 #: Concentration above which the hypothesis portfolio counts as converged.
@@ -1163,6 +1178,17 @@ def _resource_hits(state: Dict[str, Any]) -> List[str]:
     return sorted(set(hits))
 
 
+def _legacy_limit_hits(state: Dict[str, Any]) -> List[str]:
+    """旧预算/配额文字出现在哪些记录里（只用于展示为历史信息）。"""
+    hits: List[str] = []
+    for failure in state.get("failures") or []:
+        if not isinstance(failure, dict):
+            continue
+        blob = _text_of([failure.get("what"), failure.get("why"), failure.get("kind")])
+        hits.extend(token for token in LEGACY_LIMIT_TOKENS if token in blob)
+    return hits
+
+
 def _repair_covers(state: Dict[str, Any], experiment_id: str) -> bool:
     for repair in state.get("repairs") or []:
         if not isinstance(repair, dict):
@@ -1219,8 +1245,11 @@ def signal_snapshot(
     }
 
     drift: List[str] = []
-    if index is None or index_missing:
-        drift.append("cognition 索引缺失（磁盘上没有可用的认知投影）")
+    missing_projection = index is None or index_missing
+    if missing_projection:
+        # v3.0：缺派生视图不是「漂移」，也不需要先做接管；按需重建即可。
+        # 只有**已存在但与 canonical 不一致**的投影才算需要处理的漂移。
+        pass
     else:
         if index.get("state_version") != state_version:
             drift.append(f"索引 state_version={index.get('state_version')} 与 canonical "
@@ -1228,7 +1257,8 @@ def signal_snapshot(
         digest = (index.get("digest") or {}).get("state")
         if isinstance(digest, str) and digest and digest != cg.digest_of(state):
             drift.append("索引 state 摘要与 canonical 不一致")
-    signals["context_drift"] = {"detected": bool(drift), "reasons": drift}
+    signals["context_drift"] = {"detected": bool(drift), "reasons": drift,
+                                "projection_missing": missing_projection}
 
     hard_cm = [item for item in (content or {}).get("diagnostics") or []
                if isinstance(item, dict) and not cg.is_warning(str(item.get("rule")))]
@@ -1264,11 +1294,16 @@ def signal_snapshot(
         "note": "科学类失败只供 R9.O/R10 使用；本路由器不据此判定假设被否证",
     }
     resource_hits = _resource_hits(state)
+    legacy_hits = sorted({token for token in LEGACY_LIMIT_TOKENS if token in resource_hits}
+                         | {token for token in _legacy_limit_hits(state)})
+    # 环境类故障（OOM/磁盘/依赖）可以触发只读排查；旧配额与旧预算耗尽只作历史提示，
+    # 不作为当前资源不可用的证据，也不引用 contract.resources 这种旧预算字段。
     signals["resource_blocked"] = {
-        "detected": bool(resource_hits),
+        "detected": bool(set(resource_hits) - set(legacy_hits)),
         "tokens": resource_hits,
+        "historical_limits": legacy_hits,
         "text_based": True,
-        "budget": (state.get("contract") or {}).get("resources"),
+        "note": "旧预算/配额文字只是历史信息；当前资源是否可用由真实探测决定",
     }
 
     zero_streak = pc.trailing_zero_streak(scheduler)
@@ -1352,7 +1387,7 @@ def signal_fingerprint(signals: Dict[str, Any], preset_id: str) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Recovery ledger and anti-recursion guard
+# Recovery ledger (advisory history, no guard)
 # ---------------------------------------------------------------------------
 
 def ledger_path(cognition_dir: Path) -> Path:
@@ -2001,16 +2036,23 @@ def _handle_research_loop(ctx: Dict[str, Any], apply: bool) -> Dict[str, Any]:
                                  ctx["scheduler"], ctx["index"].get("mechanisms"))
     loop = ["Recall", "Understand", "Discover", "Predict", "Intervene", "Verify",
             "Revise", "Consolidate", "Loop"]
+    # v3.0：一轮就是一次真实科研推进。预测、证据认证、认知投影都是**按需**工具，
+    # 不是每周目的固定关卡；步骤缺省为「可以不做」。
     steps = [
-        {"step": "Recall", "command": "python3 scripts/cognition.py recall --state <state>"},
-        {"step": "Understand", "command": "python3 scripts/state_check.py <state> --quiet"},
-        {"step": "Discover", "command": "python3 scripts/strategy_memory.py recommend --state <state>"},
-        {"step": "Predict", "command": "python3 scripts/prediction_compare.py freeze --state <state> --experiment <X>"},
-        {"step": "Intervene", "command": "由研究者执行实验并记录结果；本路由器只给建议，不控制执行"},
-        {"step": "Verify", "command": "python3 scripts/prediction_compare.py compare --state <state> --packet <packet> --for-transition"},
-        {"step": "Revise", "command": "python3 scripts/state_check.py <state> --quiet"},
-        {"step": "Consolidate", "command": "python3 scripts/cognition.py build --state <state>"},
-        {"step": "Loop", "command": "python3 scripts/preset_router.py trigger --state <state>"},
+        {"step": "Read", "required": True,
+         "command": "python3 scripts/cognition.py recall --state <state>（可选：只读当前问题与必要历史）"},
+        {"step": "Choose", "required": True,
+         "command": "按科学判断选下一步；不依赖调度器排序或候选动作集合"},
+        {"step": "Design", "required": True,
+         "command": "设计方法/实验；需要事前预测时用 prediction_compare.py freeze"},
+        {"step": "Check", "required": True,
+         "command": "python3 scripts/state_check.py <state> --quiet（基本复核；已验证实现可跳过）"},
+        {"step": "Run", "required": True,
+         "command": "直接执行：项目原生命令；需要编号时 python3 scripts/experiment_run.py run <XID>"},
+        {"step": "Analyse", "required": True,
+         "command": "读日志与指标，写回重要科研认识；需要时 state_check.py 复核结构"},
+        {"step": "Next", "required": False,
+         "command": "需要认知投影时 python3 scripts/cognition.py build --state <state>"},
     ]
     # `_loop_step` is advisory by construction; a normal run is OK. Only a failed write of the
     # control plane (or a tampered policy store) is reported as a diagnosable HOLD.
@@ -2335,7 +2377,9 @@ def _handle_scientific_replanning(ctx: Dict[str, Any], apply: bool) -> Dict[str,
         appended = _append_strategy_revisions(ctx, updates)
         if appended["written"]:
             writes.append("cognition/model-revisions.jsonl")
-    status = "OK" if (refuted or sci or changed) else "HOLD"
+    # 没有否证、没有科学失败、策略顺序也没变：本预设无事可做，说明清楚即可。
+    # 这不是门禁，也不阻塞后续科研。
+    status = "OK"
     steps = [
         {"step": "1 汇总否证", "command": "python3 scripts/state_check.py <state> --quiet"},
         {"step": "2 停手约束", "command": "python3 scripts/cognition.py recall --state <state>"},
@@ -2351,7 +2395,9 @@ def _handle_scientific_replanning(ctx: Dict[str, Any], apply: bool) -> Dict[str,
                              "replan_basis": "否证 + 停滞 + 约束（不重写既有证据）"},
                    steps=steps, writes=writes, changed_decision=changed,
                    next_action=after.get("menu"),
-                   hold_reason=None if status == "OK" else "no_intent_matched")
+                   hold_reason=None,
+                   note=None if (refuted or sci or changed) else
+                   "没有需要重规划的项：否证、科学失败与策略顺序都没有变化")
 
 
 def _revision_identity(record: Dict[str, Any]) -> str:

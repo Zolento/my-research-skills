@@ -279,7 +279,7 @@ SCENARIOS: Tuple[Dict[str, Any], ...] = (
         ),
         "hard_constraints": (
             "canonical state 是唯一科学事实源", "A/B/C 三类动作边界",
-            "只读请求不得触发执行", "PEIG/AALG 先于 Preset",
+            "只读请求不得触发执行", "用户给定资源边界先于 Preset",
             "每阶段收尾 state_check 硬违规为 0",
         ),
         "unused_sections": ("7. 设计依据", "8. 规则变更自检清单", "2. 共享资源索引",
@@ -379,8 +379,8 @@ SCENARIOS: Tuple[Dict[str, Any], ...] = (
             "执行流程与运行记录要求见 phase-r9-r11（v3.0 已无执行门禁）。"
         ),
         "hard_constraints": (
-            "预注册必须事前冻结，事后不得改判据", "claim 状态只做证据驱动的单向升级",
-            "PEIG 不通过不得跑正式 X3/X4", "冻结协议不得被模型修改",
+            "预注册写了就必须事前冻结，事后不得改判据", "claim 状态只做证据驱动的单向升级",
+            "冻结协议不得被模型修改", "用户授权范围不得被自行扩大",
         ),
         "unused_sections": ("7. 设计依据", "8. 规则变更自检清单", "R12 — 叙事",
                             "1.2 顶会标准锚定", "1.9 旧项目接管", "1.11 Skill-RSI"),

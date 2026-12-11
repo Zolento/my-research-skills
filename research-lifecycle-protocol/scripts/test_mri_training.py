@@ -215,12 +215,24 @@ class FullValGtTests(ProjectCase):
         self.rejects(gt_report(best_val_metric="NMSE"), "complex_NMSE")
 
     def test_each_required_field_is_enforced(self) -> None:
-        for field in ("budget", "learning_rate", "optimizer", "input", "output",
-                      "mask", "normalization", "checkpoint", "report_ref"):
+        # v3.0：report_ref 不再必填；历史 budget 等价于 compute
+        for field in ("compute", "learning_rate", "optimizer", "input", "output",
+                      "mask", "normalization", "checkpoint"):
             with self.subTest(field=field):
                 report = gt_report()
-                report.pop(field)
+                if field == "compute":
+                    report.pop("budget")          # 历史字段名
+                else:
+                    report.pop(field)
                 self.rejects(report, "MRI_TRAINING_REPORT")
+
+    def test_a_report_ref_is_optional(self) -> None:
+        """没有独立训练前报告也能校验：条件写在配置里同样有效。"""
+        report = gt_report()
+        report.pop("report_ref")
+        selection, summary = mt.validate_report(report, self.root, self.active_profile())
+        self.assertEqual(selection, "full_val_gt")
+        self.assertIsNone(summary["report_ref"]["path"])
 
     def test_full_val_gt_requires_gt_available(self) -> None:
         self.set_profile(gt_free_profile())

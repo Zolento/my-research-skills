@@ -25,7 +25,7 @@
   - 连续零信息增益诊断
   - 同构候选/重复归因
   - 判别力缺失
-- 自动触发（`recover`，需先过防重入守卫）：信号 `stagnation`, `pseudo_progress`；前提：stagnation_detected。同一失败可以自由重试；只有反复失败且无新信息时才建议换方法。
+- 自动触发（`recover`）：信号 `stagnation`, `pseudo_progress`；前提：stagnation_detected。同一失败可以自由重试；只有反复失败且无新信息时才建议换方法。
 - registry 声明：`event_or_manual`；自然语言示例：「一直在重复归因」、「检查是不是陷入局部最优」、「detect scientific stagnation」
 - 不触发的情形：显式否定、意图歧义、只陈述问题而无执行请求（先只读诊断并要求确认）。
 

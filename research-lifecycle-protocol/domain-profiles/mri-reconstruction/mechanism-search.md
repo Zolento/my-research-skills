@@ -59,7 +59,7 @@ R8 冻结预注册（既有证据与可识别性规则不变）
 | MM5 | `expected_effect` 必须有可证伪预测、冻结判据与否定实验 |
 | MM6 | 必须声明等容量/等预算对照；只扩大容量的改进不得写成机制创新 |
 | MM7 | 必须指认最接近工作并写明实质差异；核心机制重合时必须如实指出 |
-| MM8 | 审计历史 GT-free 配置时要求 `ssl_boundary_compliance`；历史配置的选择不能用 GT。当前训练按完整 val GT 选模。`anchor_alignment` 必须引用主锚点 |
+| MM8 | 审计历史 GT-free 配置时要求 `ssl_boundary_compliance`；历史配置的选择不能用 GT。当前训练按完整 val GT 选模。`anchor_alignment` 应当说明与主锚点的关系（叙述要求，不做机械校验） |
 
 ## 4. 与 I2M 的整合（不建平行流水线）
 
@@ -71,7 +71,7 @@ sketch → candidates → preference → contract → minimal test 流转，产�
 - **入口检查**（`validate`）：候选进入 I2M 前的领域具体性检查。
 
 进入 R8 前仍须通过既有证据与可识别性规则（`insight_to_method` 的 I2M 系列规则、
-PEIG/AALG、预注册冻结）。MMS 不能让任何候选跳过它们。
+公平对照、容量/强度/条件匹配与物理可识别性）。MMS 不能让任何候选跳过它们。
 
 ## 5. 运行方式
 

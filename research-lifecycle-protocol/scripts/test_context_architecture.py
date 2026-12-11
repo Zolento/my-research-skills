@@ -237,7 +237,10 @@ class TestContextPlanner(unittest.TestCase):
         self.assertTrue(payload["budget"]["over_budget"])
         self.assertTrue(payload["budget"]["uncovered"], "超预算必须列出未覆盖项")
         self.assertIn("冻结条件", payload["budget"]["never_truncate"])
-        self.assertFalse(payload["can_proceed"], "硬要求未覆盖时不得宣称可以继续")
+        # v3.0：上下文预算只影响这次加载多少，不阻止科研
+        self.assertTrue(payload["can_proceed"])
+        self.assertTrue(payload["advisory"])
+        self.assertIn("分批加载", " ".join(payload["advisory_reasons"]))
 
     def test_gate_ownership_is_explicit_even_when_rules_are_not_loaded(self) -> None:
         """上下文精简与工具侧门禁分离：没读规则也照样列出门禁。"""

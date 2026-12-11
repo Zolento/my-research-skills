@@ -94,7 +94,13 @@ types, duplicate ids, dangling references, claim/evidence correspondence, preser
 negative results. It does not check stages, preregistrations, receipts or transactions.
 
 `layout_guard.py` classifies paths, enforces document/XID naming and detects overwrite
-conflicts. An experiment is identified by its directory or by its state record.
+conflicts. An experiment is identified by its directory or by its state record, whichever
+exists first — an experiment that lives only in the state or only in `experiments/<R>/` is
+still recognised, and its run records still go to `results/<R>/<XID>/`.
+
+Experiment ids are `X<n>` (`X1`, `X73`). Numbering may be per route or continuous across the
+whole project (`--scope route|project`); the project's existing convention wins and history is
+never renumbered.
 
 ## Literature and local library
 
@@ -243,6 +249,10 @@ python3 scripts/experiment_run.py list --project . --route F
 git state, environment, seed, config and checkpoint source, streams the log, and marks the
 run completed or failed. It refuses to overwrite an existing XID or run directory. It does
 **not** check receipts, preregistrations, EIG, budgets, retry counts or experiment tiers.
+
+GPU hours are recorded, never rationed: a run may take one hour or one week, and nothing in
+the protocol stops it for having used "too much". Historical budget fields in an old project
+stay readable and inert.
 
 Direct `python`/`torchrun`/`bash`/SSH/`tmux`/Slurm launches are equally valid. Run facts
 live in the result directory; scientific conclusions live in the Research State.

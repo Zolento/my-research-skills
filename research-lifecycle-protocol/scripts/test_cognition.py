@@ -1049,8 +1049,10 @@ class TestLegacyWarningsDoNotBlock(unittest.TestCase):
     """
 
     def test_the_warning_table_matches_the_documented_severity(self):
-        self.assertEqual(cg.WARNING_RULES, ("CM7", "CM8", "CM9", "CM10"))
-        self.assertTrue(cg.is_warning("CM10") and not cg.is_warning("CM3"))
+        self.assertEqual(cg.WARNING_RULES,
+                         ("CM7", "CM8", "CM9", "CM10", "CM3-index_absent"))
+        self.assertTrue(cg.is_warning("CM10") and cg.is_warning("CM3-index_absent"))
+        self.assertFalse(cg.is_warning("CM3"))
         hard = [cg.Diagnostic("CM3", "p", "d"), cg.Diagnostic("CM10", "p", "d")]
         self.assertEqual([d.rule for d in cg.hard_only(hard)], ["CM3"])
         self.assertEqual([d.rule for d in cg.warnings_only(hard)], ["CM10"])
@@ -1171,13 +1173,15 @@ class TestCLI(unittest.TestCase):
                                  "--cognition", str(cognition_dir))
             self.assertEqual(check.returncode, cg.EXIT_OK, check.stdout + check.stderr)
 
-    def test_check_fails_when_the_index_is_absent(self):
+    def test_a_missing_index_is_advisory_not_a_failure(self):
+        """v3.0：派生视图缺失不阻塞科研；只有真正的引用缺失才是硬违规。"""
         with tempfile.TemporaryDirectory() as temp:
             root = pathlib.Path(temp)
             state_path, cognition_dir = write_fixture(root, state(), base_revisions())
             proc = self.run_cli("check", "--state", str(state_path),
                                 "--cognition", str(cognition_dir))
-            self.assertEqual(proc.returncode, cg.EXIT_HARD)
+            self.assertEqual(proc.returncode, cg.EXIT_OK, proc.stdout + proc.stderr)
+            self.assertIn("CM3-index_absent", proc.stdout)
 
     def test_recall_emits_json(self):
         with tempfile.TemporaryDirectory() as temp:

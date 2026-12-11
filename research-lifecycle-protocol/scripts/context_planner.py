@@ -388,7 +388,9 @@ def plan(
                    "未覆盖项列入 uncovered，并由调用方选择继续加载或先做审查。"),
     }
 
-    can_proceed = not blocked and not problems and not (over_protocol and uncovered)
+    # v3.0：上下文预算只影响「这次加载多少」，不影响「能不能做实验」。
+    # 超预算与未覆盖项都只是 advisory；真实的阻断只有调用方显式传入的 blockers。
+    can_proceed = not blocked
 
     core = {
         "schema": SCHEMA_PLAN,
@@ -425,6 +427,10 @@ def plan(
     }
     core["plan_digest"] = _digest(json.dumps(core, ensure_ascii=False, sort_keys=True))
     core["status"] = "PASS" if can_proceed else "BLOCKED"
+    core["advisory"] = bool(problems or (over_protocol and uncovered))
+    if core["advisory"]:
+        core["advisory_reasons"] = (["上下文超出预算，可分批加载"] if over_protocol else []) + \
+            [f"未覆盖：{item}" for item in uncovered]
     return core
 
 

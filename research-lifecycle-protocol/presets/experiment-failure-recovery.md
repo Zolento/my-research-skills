@@ -23,7 +23,7 @@ OOM、NaN、异常退出、数据解码失败、训练崩溃、作业失联或�
 
 - 适用条件：
   - 存在工程类失败（implementation/optimization/data/protocol/measurement/evaluation/baseline/power/identifiability）
-- 自动触发（`recover`，需先过防重入守卫）：信号 `engineering_failure`；前提：engineering_failure_present。同一失败可以自由重试；只有反复失败且无新信息时才建议换方法。
+- 自动触发（`recover`）：信号 `engineering_failure`；前提：engineering_failure_present。同一失败可以自由重试；只有反复失败且无新信息时才建议换方法。
 - registry 声明：`event_or_manual`；自然语言示例：「训练 OOM 了」、「实验 NaN 了，检查并恢复」、「recover failed experiment」
 - 不触发的情形：显式否定、意图歧义、只陈述问题而无执行请求（先只读诊断并要求确认）。
 
@@ -56,7 +56,7 @@ OOM、NaN、异常退出、数据解码失败、训练崩溃、作业失联或�
 
 1. 锁定 run_id、实验 ID、提交版本、配置、数据、日志和进程事实；判断进程是否仍在运行，禁止盲目重试。
 2. 分类为 environment / data / numerical / resource / code / scientific-invalid；按最小可复现实例验证失败原因，避免无意义归因。
-3. 优先采用不改变科学干预定义的工程修复；若修改 batch size、精度、步数等会影响公平性或优化条件，必须重新进行可识别性与预注册核查。
+3. 优先采用不改变科学干预定义的工程修复；若修改 batch size、精度、步数等会影响公平性或优化条件，必须重新核对可识别性与公平对照（预注册若已写则一并更新，未写不影响重跑）。
 4. 生成合法重试计划，保留原失败 attempt 与 provenance，增设 attempt ID；不得把执行失败写成科学负面证据。
 5. 当修复无把握或记录实际资源与中断原因，按需换机器重跑。
 

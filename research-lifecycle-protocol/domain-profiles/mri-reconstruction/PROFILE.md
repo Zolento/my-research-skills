@@ -63,7 +63,7 @@ y_Ω = A_Ω x + ε
 - **对抗审查（R7/R13）**：审稿视角增加领域检查点（信息泄漏、GT 边界、容量对照、
   幻觉结构），但 verdict 与门禁语义不变。
 - **停滞恢复**：TAG 判定的 `REPEATED_ATTRIBUTION` 交给既有 `stagnation-breaker` /
-  `prediction_compare.py switch` / I2M / R5.1 定向检索处理；TAG 不绕过 PEIG/AALG，
+  `prediction_compare.py switch` / I2M / R5.1 定向检索处理；TAG 不绕过物理与信息边界检查，
   不刷新诊断预算，不启动 GPU 实验。
 
 ## 5. 配置最小骨架
@@ -97,9 +97,12 @@ y_Ω = A_Ω x + ε
     "structural": [{"name": "vessel_mip_connectivity", "threshold": 0.05,
                     "frozen_before_results": true, "frozen_at_state_version": 12}]
   },
-  "resources": {"gpu_hours_budget": 48}
+  "resources": {"observed_gpu_hours": 12.5}
 }
 ```
+
+`resources` 只记**已经发生**的用量（`observed_gpu_hours`），不是配额；v3.0 起 RLP 不因
+任何 GPU 时数值阻止实验。历史字段 `gpu_hours_budget` 仍可读，只当历史信息。
 
 `_schema` 沿用冻结协议命名空间（见 `references/identity-and-compatibility.md`）；
 版本号独立于发行版本。

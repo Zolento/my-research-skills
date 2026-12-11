@@ -17,8 +17,8 @@ This module adds that control record under `<route>/policy/`:
 
 It does **not** replace the Strategy Decision Adapter. A promoted policy is consumed by
 feeding its advice into the existing `strategy_memory.strategy_decision()` path
-(`advice_from_active_policy`), so the hard scheduler priority, the `EIG ÷ cost` rule, the
-hard gates, AALG budgets and the Research Contract remain exactly where they were.
+(`advice_from_active_policy`), so scientific boundaries, the Research Contract and the user's
+authorisation scope remain exactly where they were. It cannot change what is allowed to run.
 
 Hard boundaries
 ---------------
@@ -32,7 +32,7 @@ Hard boundaries
   (`PE15`); synthetic replay evidence is capped at **L2** and comparison fairness is enforced
   (`PE16`). The evaluation rules must be unchanged since the candidate was generated (`PE12`).
 * Rollback restores an earlier valid policy, keeps the failure history, and never resets
-  AALG/PEIG counters or the canonical Research State.
+  the canonical Research State.
 * Generating a new policy id does not reset a failure count: the cap is keyed by the
   policy's structural signature (`PE9`), so renaming cannot evade it.
 
@@ -146,7 +146,7 @@ CONSUMABLE_CHANGE_KINDS: Tuple[str, ...] = (
 #: Targets a policy may never touch, whatever shape the attempt takes.
 FORBIDDEN_TARGETS: Tuple[str, ...] = (
     "scheduler_priority", "next_action_policy", "priority", "eig_rule", "eig_cost",
-    "cost_rule", "execution_gate", "evidence_qualification", "aalg", "peig",
+    "cost_rule", "evidence_qualification", "retry_cap",
     "diagnostic_budget", "research_contract", "primary_anchor", "anchor", "gpu_authorization",
     "gpu", "frozen_plan", "preregistration", "evaluation_criteria", "evaluation_rules",
     "scoring", "promotion_threshold", "skill_source", "SKILL.md", "shared-contract.md",
@@ -2070,7 +2070,7 @@ def _equivalence_errors(record: Any, arm_names: Sequence[str],
                         control_arm: Optional[str] = None) -> List[str]:
     """The A/B fairness check: equal controlled axes, a real contrast, distinct instances.
 
-    Mirrors the existing `execution_gate` comparison semantics: a controlled variable that
+    Mirrors the existing controlled-variable comparison semantics: a controlled variable that
     differs, a contrast that does not differ, or an undeclared changed variable is a defect.
     """
     if not isinstance(record, dict):
@@ -2133,7 +2133,7 @@ def _equivalence_errors(record: Any, arm_names: Sequence[str],
             problems.append(f"对照轴 {axis!r} 未在两个臂中声明")
         elif left[axis] == right[axis]:
             problems.append(f"对照轴 {axis!r} 在两臂间没有差异：不构成对照")
-    # Mirror the existing execution_gate rule: every changed variable must be declared as a
+    # Every changed variable must be declared as a
     # contrast. Comparing only the required axes left an undeclared extra difference (a
     # different model under a made-up key) undetected.
     for axis in sorted(set(left) | set(right)):
@@ -2395,7 +2395,7 @@ def rollback(state_path: Path, policy_id: str, *, to_policy_id: str, reason: str
                         "codes": restore.get("codes") or ["PE13"]}
     return {"status": "ROLLED_BACK", "written": True, "policy_id": policy_id,
             "restored": to_policy_id, "seq": stored["seq"], "reason": reason,
-            "note": ("回滚不修改既有实验结果、不重置 AALG/其他预算、"
+            "note": ("回滚不修改既有实验结果、不重置决策轨迹、"
                      "不改 canonical Research State；失败轨迹保留")}
 
 

@@ -166,9 +166,9 @@ class TestNumberingEdgeCases(RuntimeBase):
     def test_same_number_different_padding_is_one_experiment(self):
         """`X073` 与 `X73` 数字等价：解析到历史实际目录，不再另建。"""
         self.make("F", "X73")
-        route, directory, stored = er.resolve_xid(self.project.root, "X073", None)
+        route, stored = er.resolve_identity(self.project.root, "X073", None)
         self.assertEqual((route, stored), ("F", "X73"))
-        self.assertEqual(directory.name, "X73")
+        self.assertEqual(er.results_dir(self.project.root, route, stored).name, "X73")
         self.assertEqual(er.next_xid(self.project.root, "F"), "X74")
         # 名称各自保留，不自动重命名
         self.assertTrue((self.project.root / "results" / "F" / "X73").is_dir())
@@ -176,11 +176,11 @@ class TestNumberingEdgeCases(RuntimeBase):
     def test_legacy_letter_numbering_is_readable_but_never_generated(self):
         self.make("F", "F040")
         self.assertEqual(er.next_xid(self.project.root, "F"), "X41")
-        route, directory, stored = er.resolve_xid(self.project.root, "F040", None)
+        route, stored = er.resolve_identity(self.project.root, "F040", None)
         self.assertEqual((route, stored), ("F", "F040"))
-        self.assertEqual(directory.name, "F040")
+        self.assertEqual(er.results_dir(self.project.root, route, stored).name, "F040")
         # 数字等价的 X40 也定位到同一个历史实验，而不是另建一个
-        self.assertEqual(er.resolve_xid(self.project.root, "X40", None)[1].name, "F040")
+        self.assertEqual(er.resolve_identity(self.project.root, "X40", None)[1], "F040")
 
     def test_new_project_uses_unpadded_x(self):
         (self.project.root / "results" / "F").mkdir(parents=True, exist_ok=True)
@@ -200,27 +200,27 @@ class TestRouteResolution(RuntimeBase):
 
     def test_unique_owner_is_used(self):
         self.make("D", "X73")
-        self.assertEqual(er.resolve_xid(self.project.root, "X73")[0], "D")
+        self.assertEqual(er.resolve_identity(self.project.root, "X73")[0], "D")
 
     def test_explicit_route_wins(self):
         self.make("D", "X73")
-        self.assertEqual(er.resolve_xid(self.project.root, "X73", "D")[0], "D")
+        self.assertEqual(er.resolve_identity(self.project.root, "X73", "D")[0], "D")
 
     def test_multiple_routes_are_an_error_not_a_guess(self):
         self.make("A", "X73")
         self.make("D", "X73")
         with self.assertRaises(er.XidError) as caught:
-            er.resolve_xid(self.project.root, "X73")
+            er.resolve_identity(self.project.root, "X73")
         self.assertIn("--route", str(caught.exception))
 
     def test_unknown_xid_is_an_error(self):
         with self.assertRaises(er.XidError):
-            er.resolve_xid(self.project.root, "X999")
+            er.resolve_identity(self.project.root, "X999")
 
     def test_wrong_explicit_route_is_an_error(self):
         self.make("D", "X73")
         with self.assertRaises(er.XidError):
-            er.resolve_xid(self.project.root, "X73", "A")
+            er.resolve_identity(self.project.root, "X73", "A")
 
     def test_run_and_mark_share_the_resolution(self):
         self.make("D", "X73")
@@ -353,7 +353,7 @@ class TestPathSafety(RuntimeBase):
     def test_bad_ids_are_rejected(self):
         for xid in ("../../etc", "X", "X-1", "x73", "X73/../X74"):
             with self.assertRaises(er.XidError):
-                er.resolve_xid(self.project.root, xid)
+                er.resolve_identity(self.project.root, xid)
 
     def test_bad_route_is_rejected(self):
         proc = self.project.experiment("new", "--project", ".", "--route", "../D",

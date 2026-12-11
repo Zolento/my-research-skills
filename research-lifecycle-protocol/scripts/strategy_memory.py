@@ -128,6 +128,17 @@ STAGNANT_MENU_RUN = 2
 # Human-specified versus evidence-calibrated preferences
 # ---------------------------------------------------------------------------
 
+def _human_resources(raw: Any) -> List[str]:
+    """用户**明确指定**的资源条目；旧 RLP 预算字段只是历史信息，不在此列。"""
+    legacy = ("budget", "quota", "gpu_hours", "remaining", "exhausted", "allowance")
+    if isinstance(raw, dict):
+        return [f"{key}={value}" for key, value in raw.items()
+                if not any(token in str(key).casefold() for token in legacy)]
+    if isinstance(raw, (list, tuple)):
+        return [str(item) for item in raw]
+    return []
+
+
 def human_preferences(state: Dict[str, Any]) -> Dict[str, Any]:
     """The part of taste memory the agent may not modify.
 
@@ -139,7 +150,7 @@ def human_preferences(state: Dict[str, Any]) -> Dict[str, Any]:
         "goal": contract.get("goal"),
         "primary_anchor": contract.get("primary_anchor"),
         "constraints": list(contract.get("constraints") or []),
-        "resources": list(contract.get("resources") or []),
+        "resources": _human_resources(contract.get("resources")),
         "out_of_scope": list(contract.get("out_of_scope") or []),
         "provisional_anchor_rationale": contract.get("provisional_anchor_rationale"),
         "authority": "user",
@@ -1080,7 +1091,7 @@ def strategy_decision(
                      "type": after_first.get("type") if after_first else None,
                      "target": after_first.get("target") if after_first else None},
         "note": ("建议只在同一优先级层内重排，且只重排已通过硬门禁的动作；"
-                 "优先级规则（EIG ÷ cost）、AALG 预算、锚点与执行权限均未被改动；"
+                 "锚点、冻结协议与用户授权范围均未被改动；策略只改候选顺序；"
                  "被采纳 ≠ 研究能力提升，真实收益仍由 Discovery Replay 与科学结果验证"),
     }
 

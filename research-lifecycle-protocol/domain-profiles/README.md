@@ -13,7 +13,8 @@ Domain Profile 只补充**特定领域的语义、探索约束与评价规则**�
 1. **Profile 不是事实来源。** canonical `research-state.json`、冻结预注册与原始实验产物
    仍然是唯一科学事实。Profile 配置里的参数只用于**判定规则适用性**。
 2. **不改变全局证据权威。** Evidence Qualification、R7/R8/R9.O/R10/R11/R13 与
-   PEIG/AALG 保持最终裁决权。领域规则不能自我证明其方法有效。
+   领域规则不能自我证明其方法有效；科学正确性由真实的物理与信息边界检查保证，
+   v3.0 起不再存在 PEIG/AALG 之类的执行裁决层。
 3. **Profile 显式启用。** [MRI 重建训练规范](mri-reconstruction/training-policy.md)适用于所有 MRI 重建项目，独立于可选 Profile。
 
 ## 1. 启用方式

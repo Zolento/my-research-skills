@@ -12,9 +12,8 @@ TAG is an *advisory guard*, not a gate and not a dispatcher:
 * it flags the equivalent-repeat case so a human or the research agent can see that
   the same diagnosis is being repeated and can move to a legal method transition;
 * it never overrides a verified physical defect (``VALIDITY_BLOCKER`` always wins);
-* it never holds, preempts or reorders a dispatched action, and it never bypasses
-  PEIG/AALG, never starts GPU work, never refreshes a diagnostic budget and never
-  writes canonical state.
+* it never holds, preempts or reorders a dispatched action, never starts GPU work,
+  never enlarges a diagnosis on its own and never writes canonical state.
 
 Equivalence is structural — the same controlled mechanism token, the same assumption
 set and the same scope — never free-text similarity. An equivalence the module cannot

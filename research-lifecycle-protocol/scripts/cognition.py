@@ -226,12 +226,14 @@ CONTEXT_TIERS = ("hot", "warm", "cold")
 #: exited 3 for `CM7`—`CM10`, and `legacy_handoff` escalated a projection note into a blocking
 #: `LH12` — so a legacy project refused to be taken over because of the index that the previous
 #: takeover had written.
-WARNING_RULES: Tuple[str, ...] = ("CM7", "CM8", "CM9", "CM10")
+#: v3.0：`CM3-index_absent` 是「派生视图还没建」，不是状态损坏——缺投影不阻塞科研。
+#: （`CM3` 本身仍是硬规则，用于真正的引用缺失；只有「索引不存在」这条降为 advisory。）
+WARNING_RULES: Tuple[str, ...] = ("CM7", "CM8", "CM9", "CM10", "CM3-index_absent")
 
 
 def is_warning(rule: str) -> bool:
     """Whether a rule id carries the documented `warning` severity."""
-    return rule in WARNING_RULES
+    return rule in WARNING_RULES or rule.startswith("CM3-index_absent")
 
 
 def hard_only(diagnostics: Iterable[Diagnostic]) -> List[Diagnostic]:
@@ -2203,7 +2205,9 @@ def op_validate(state_path: Path, cognition_dir: Path) -> int:
     diagnostics = list(parse_diagnostics) + validate_revisions(state, revisions)
     index_path = cognition_dir / INDEX_NAME
     if not index_path.is_file():
-        diagnostics.append(Diagnostic("CM3", INDEX_NAME, "索引不存在；先运行 build"))
+        diagnostics.append(Diagnostic(
+            "CM3-index_absent", INDEX_NAME,
+            "索引不存在（可选投影）：需要时运行 build，不影响继续科研"))
     else:
         try:
             index = json.loads(index_path.read_text(encoding="utf-8"))
@@ -2259,7 +2263,9 @@ def op_check(state_path: Path, cognition_dir: Path) -> int:
         except json.JSONDecodeError as exc:
             diagnostics.append(Diagnostic("CM3", INDEX_NAME, f"索引不是合法 JSON：{exc.msg}"))
     else:
-        diagnostics.append(Diagnostic("CM3", INDEX_NAME, "索引不存在；先运行 build"))
+        diagnostics.append(Diagnostic(
+            "CM3-index_absent", INDEX_NAME,
+            "索引不存在（可选投影）：需要时运行 build，不影响继续科研"))
     brief_path = cognition_dir / BRIEF_NAME
     if index_path.is_file() and brief_path.is_file():
         expected = render_brief(index, state)

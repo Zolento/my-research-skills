@@ -25,7 +25,7 @@
   - 机制修订或状态迁移后投影过期
   - CM 硬诊断出现
   - insight/策略投影漂移
-- 自动触发（`recover`，需先过防重入守卫）：信号 `memory_drift`；前提：hard_cm_diagnostic。同一失败可以自由重试；只有反复失败且无新信息时才建议换方法。
+- 自动触发（`recover`）：信号 `memory_drift`；前提：hard_cm_diagnostic。同一失败可以自由重试；只有反复失败且无新信息时才建议换方法。
 - registry 声明：`event_or_manual`；自然语言示例：「整理认知记忆」、「State 更新后刷新 Cognitive Memory」、「consolidate research memory」
 - 不触发的情形：显式否定、意图歧义、只陈述问题而无执行请求（先只读诊断并要求确认）。
 
@@ -63,7 +63,7 @@ Decision Experience 保存历史行动、选择条件、结果与执行成本（
 
 **提供版执行协议（逐字）：**
 
-1. 根据 canonical State、正式预注册、有效实验和 provenance 重新构建认知索引；复用已有 cognition build/check，勿重写权威事实。
+1. 根据 canonical State、有效实验与 provenance 重新构建认知索引；复用已有 cognition build/check，勿重写权威事实。
 2. 合并同义机制索引但保留不同适用范围、版本、失败条件和原始 ID；被否证机制保留为有范围的负面知识。
 3. 对旧预测、异常和认知修订标记 valid / stale / unresolved；历史无法恢复的预测标记 retrospective/unknown，不得追认冻结。
 4. 生成精简 Hot/Warm 上下文摘要；核对 State version、引用、过期传播和跨会话加载。

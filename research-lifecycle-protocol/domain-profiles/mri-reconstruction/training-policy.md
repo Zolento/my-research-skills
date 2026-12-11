@@ -20,7 +20,8 @@
    Ω/Θ/Λ/ACS。存在完整 val GT 时按事先固定的 `full_val_gt` 与主指标（PSNR 最大或
    complex_NMSE 最小）在完整 val 选 `best_val`，不得称为全流程 GT-free。真正没有 val GT 的
    项目允许经用户确认、**事先冻结**的 `gt_free_frozen`：必须声明无 GT 的选择指标、方向、来源、
-   范围与停止准则，并绑定预注册。不得默认用训练 mask-split loss 或 test GT 选模。
+   范围与停止准则。这些条件写在实验配置、实验计划或方法说明里即可，不要求独立预注册文件。
+   不得默认用训练 mask-split loss 或 test GT 选模。
    缺少合法方案时 HOLD。
 3. **开发诊断与正式证据**：允许固定、可追溯的 val 子集做 smoke、错误定位与探索诊断，
    不得作为正式选模、主要消融或完整验证结论。正式选模、主消融与整体结果使用全量 val，
@@ -80,11 +81,11 @@
 缺项或与领域 profile 相反时拒绝，不静默兜底。v3.0 起没有执行许可环节：训练可以直接启动，
 核对发生在报告与绑定配置之间，不在启动之前。
 
-1. **绑定配置**：至少一个绑定的 JSON 配置必须含 `mri_training` 对象。训练模式必须提供非空
+1. **实验配置**：运行训练的那份 JSON 配置必须含 `mri_training` 对象，并给出
    `compute`（实际算力条件：卡数/时长/迭代数）、`learning_rate`、`optimizer`、`input`、
-   `output`、`mask`、`normalization`、`csm`、`checkpoint`、`report_ref`。
+   `output`、`mask`、`normalization`、`csm`、`checkpoint`。
    历史配置写的 `budget` 仍可读，按 `compute` 处理。单线圈项目在相应字段写明 `not_applicable` 并解释。
-   `report_ref` 指向已呈给用户的训练前报告记录。
+   `report_ref`（训练前报告）**可选**：写了就核对它存在且与配置一致；没写就用配置本身承载条件。
    `csm` 是对象，`mode` 只取三个值：
    - `dataset_stored`（默认）：必须给出 `source`（真实存储来源，如数据集字段或文件）与
      `sample_identity`（配对键，如 `subject/volume/slice/acquisition`）。
@@ -96,18 +97,20 @@
    - `selection: full_val_gt`：要求 `best_val_metric` ∈ {`PSNR`, `complex_NMSE`}。
      领域 profile 必须声明 `gt.available: true`、`model_selection.uses_gt: true`。
    - `selection: gt_free_frozen`：要求 `selection_metric`、`metric_direction`
-     （`maximize` / `minimize`）、`metric_source`、`selection_scope`、`stop_rule`、
-     `selection_source_ref` 全部非空，且 `selection_source_ref` 指向真实存在的预注册文件。
+     （`maximize` / `minimize`）、`metric_source`、`selection_scope`、`stop_rule` 全部非空。
+     `selection_source_ref` 可省略；写了就必须指向真实存在的文件（实验配置、实验计划或方法说明）。
      领域 profile 必须声明 `gt.available: false`、`model_selection.uses_gt: false`，
      且 `model_selection.metric` 与 `selection_metric` 一致。**不得要求 GT-free 项目改用
      `full_val_gt`，也不得让 GT-free 静默回退到训练损失。**
 3. **禁止项**：`model_selection.uses_loss_measurements: true` 一律拒绝。
-   用 test GT 选模、未被用户确认的 GT-free 方案、缺少预注册绑定的 GT-free 方案同样拒绝。
+   用 test GT 选模（`selection_scope` 落在测试划分）、GT-free 用需要 GT 的指标、
+   未被用户确认的 GT-free 方案同样拒绝。
 4. **同步与幂等**：`sync-agents` 只管理 `BEGIN/END RLP MRI TRAINING` 受管段，保留项目自己的
-   文字，重复同步不改变文件内容。受管段与其 SHA 不一致时，`issue` / `run` 返回
-   `MRI_TRAINING_AGENTS` 并拒绝执行。
-5. **执行门禁不变**：`execution_binding` 仍是唯一入口，绑定结果进入 receipt digest。
-   绑定后的配置字段被改动时，报告复核会报「报告内容与配置不一致」。
+   文字，重复同步不改变文件内容。受管段被手改后，再运行一次 `sync-agents` 会恢复受管段
+   （项目自己的文字不受影响）；这是文件同步行为，不阻止训练启动。
+5. **检查位置**：核对发生在**写报告与结果解释**时（`validate_report()` 可被任何报告/分析
+   步骤调用）。没有执行绑定、没有 receipt、没有执行许可：训练可以直接启动。
+   配置字段与报告不一致时报「报告内容与配置不一致」。
    不新增状态源、不新增 R 阶段、不新增报告流水线。
 
 ## 项目启动与申请
@@ -115,8 +118,8 @@
 - `start-project` 的 B0 识别 MRI 重建任务，B2 运行
   `python3 scripts/mri_training.py sync-agents <project>`。已有项目在首次按本规范训练前同步。
   项目已有冲突条款时先向用户指出，不把写入视为冲突已解决。
-- 只运行已选模型的评估入口时，绑定配置可用 `"mri_training": {"mode": "evaluation_only"}`。
-  含权重更新的命令必须走训练门禁，科学审查核对实际命令与声明一致。
-- 执行器核对项目规则、选模声明与绑定字段。审查训练入口、数据加载、验证与指标实现，
+- 只运行已选模型的评估入口时，配置可用 `"mri_training": {"mode": "evaluation_only"}`。
+  含权重更新的命令仍需满足上面第 1—3 条的科学条件，但不需要任何执行许可。
+- 科学审查核对项目规则、选模声明与配置字段是否一致。审查训练入口、数据加载、验证与指标实现，
   核对实际目录、全量评估、尺寸、mask、checkpoint 与指标口径，以实际代码、抽样检查与恢复
   验证作依据。直接用外部调度器启动训练时同样遵循项目根规则。

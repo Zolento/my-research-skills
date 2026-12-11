@@ -115,7 +115,7 @@ SCIENTIFIC_STATUSES: Tuple[str, ...] = (
 #: the preregistration froze a verifiable branch rule.
 OUTCOME_MODES: Tuple[str, ...] = ("completeness", "branch")
 
-#: Source kinds an observation may bind to. Same vocabulary as `execution_gate`'s R8 rule.
+#: Source kinds an observation may bind to (R8 binding vocabulary).
 SOURCE_KINDS: Tuple[str, ...] = ("log", "metric", "result")
 
 #: Mechanism distinguishability. Four semantics, because "the digests differ" is not a
@@ -204,7 +204,7 @@ DECISION_IMPACTS: Tuple[str, ...] = (
     "method_decision_differs", "same_method_decision", "unknown",
 )
 
-#: Consecutive uninformative diagnostics that trigger a behaviour switch. The AALG policy
+#: Consecutive uninformative diagnostics that suggest a behaviour switch (advisory only).
 #: already caps *equivalent* diagnostic attempts; this counter is about information, not
 #: equivalence, so it is defined here rather than reusing the ledger counter.
 DEFAULT_ZERO_STREAK = 2
@@ -2873,15 +2873,13 @@ def op_switch(state_path: Path, cognition_dir: Path, scheduler_path: Optional[Pa
     revisions, _ = cg.load_revisions(cognition_dir / cg.REVISIONS_NAME)
     index, _ = cg.full_index(state, revisions, state_path.parent.name)
     scheduler = None
-    if scheduler_path is not None:
-        if not scheduler_path.is_file():
-            print(f"environment error: scheduler not found: {scheduler_path}", file=sys.stderr)
-            return EXIT_ENV
-        scheduler = json.loads(scheduler_path.read_text(encoding="utf-8"))
-    else:
-        default = state_path.parent / "scheduler.json"
-        if default.is_file():
-            scheduler = json.loads(default.read_text(encoding="utf-8"))
+    # v3.0：scheduler 是可选遥测。显式给了路径但文件不存在，也只当「没有遥测」，
+    # 不是环境错误，更不能因此阻止诊断。
+    candidate = scheduler_path or (state_path.parent / "scheduler.json")
+    if candidate.is_file():
+        scheduler = json.loads(candidate.read_text(encoding="utf-8"))
+    elif scheduler_path is not None:
+        print(f"[note] 没有 scheduler telemetry：{candidate}；按无遥测继续", file=sys.stderr)
     result = diagnosis_switch(state, index.get("competitions", []), scheduler,
                               index.get("mechanisms"))
     print(json.dumps(result, ensure_ascii=False, indent=2))

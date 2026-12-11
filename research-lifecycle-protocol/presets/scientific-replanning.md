@@ -24,7 +24,7 @@
 - 适用条件：
   - 出现否证/停滞/约束变化
   - 用户明确要求重规划
-- 自动触发（`recover`，需先过防重入守卫）：信号 `evidence_conflict`；前提：registry trigger=manual_or_blocked；权限层 advisory（可直接自动触发；不改科学事实）。同一失败可以自由重试；只有反复失败且无新信息时才建议换方法。
+- 自动触发（`recover`）：信号 `evidence_conflict`；前提：registry trigger=manual_or_blocked；权限层 advisory（可直接自动触发；不改科学事实）。同一失败可以自由重试；只有反复失败且无新信息时才建议换方法。
 - registry 声明：`manual_or_blocked`；自然语言示例：「重新规划当前路线」、「这条路线被否证了，重新制定计划」、「replan research」
 - 不触发的情形：显式否定、意图歧义、只陈述问题而无执行请求（先只读诊断并要求确认）。
 

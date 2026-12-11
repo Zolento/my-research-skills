@@ -25,7 +25,7 @@
   - 同一算子/菜单累计失败
   - 预测-干预校准偏差
   - 策略修订间隔到达
-- 自动触发（`recover`，需先过防重入守卫）：信号 `evolution_due`；前提：operator_history_present。同一失败可以自由重试；只有反复失败且无新信息时才建议换方法。
+- 自动触发（`recover`）：信号 `evolution_due`；前提：operator_history_present。同一失败可以自由重试；只有反复失败且无新信息时才建议换方法。
 - registry 声明：`manual_or_scheduled`；自然语言示例：「根据历史结果改进探索策略」、「让策略记忆真正影响下一轮决策」、「evolve exploration strategy」
 - 不触发的情形：显式否定、意图歧义、只陈述问题而无执行请求（先只读诊断并要求确认）。
 

@@ -75,7 +75,7 @@ other_declared
 | TG5 | 存在新证据引用（不在该指纹历史集合中）→ `NOVEL_DECISION_RELEVANT_DIAGNOSIS`；同时记录是否声明了 decision_consequence |
 | TG6 | `REPEATED_ATTRIBUTION` 且存在合法方法候选或 I2M readiness 成立 → 追加 `METHOD_TRANSITION_READY` 指令 |
 | TG7 | 等价性无法机械证明 → `review_required: true`，不阻断、不否证，只登记待审 |
-| TG8 | TAG 不绕过 PEIG/AALG、不启动 GPU 实验、不刷新诊断预算、不改 claim 状态；它只在 loop 选步时**排除重复诊断动作**并给出转化指令 |
+| TG8 | TAG 不启动 GPU 实验、不改 claim 状态、不自己扩大诊断规模；它只在 loop 选步时**排除重复诊断动作**并给出转化指令 |
 | TG9 | 判定事件写入 route 控制平面 `<route>/domain/tag-events.jsonl`（append-only + 哈希链）；删除该文件不得影响 canonical state 校验 |
 
 ## 5. 避免误伤（同样重要）
@@ -101,16 +101,16 @@ python3 scripts/domain_guard.py events --route <route-dir>
 python3 scripts/domain_guard.py check   --route <route-dir>
 ```
 
-Loop 内（research-loop preset）：TAG 在 `_loop_step` 里于既有
-`diagnosis_decision_impact` 检查之后运行。被判定为 `REPEATED_ATTRIBUTION` 的
-scheduler 动作**不再派遣**，loop 输出方法转化步骤（I2M / MMS 菜单），并在
-`tag` 字段里给出判定依据与指纹；`apply` 时事件写入 `tag-events.jsonl`。
+Loop 内（research-loop preset）：v3.0 起 TAG 的**自动排他**已随调度门禁一起删除。
+`domain_guard.py classify/check` 仍然给出 `REPEATED_ATTRIBUTION` 判定，研究者在选步时
+据此排除重复诊断；loop 不再自动拦截派遣，也不写 `tag` 字段或 `tag-events.jsonl`。
 TAG 从不修改 `scheduler.json` 的优先级，也不改写 canonical state。
 
 ## 7. L1/L2/L3 诚实边界
 
 - **L1**：分类规则、指纹、事件链有机械测试。
-- **L2**：`preset_router._loop_step` 真实消费 TAG 结果，重复诊断被排除、
-  转化指令出现；断开调用时行为回归测试失败。
+- **L2**：`domain_guard.py classify/check` 的判定可复现并被 I2M/MMS 引用；
+  v3.0 的 loop **不再自动消费**该判定（没有自动排他），因此不主张 L2 的
+  「重复诊断被系统自动排除」。
 - **L3**：TAG 是否真正提高科研产出（而不是只减少重复动作），**未验证**；
   需要真实项目 A/B（见 `scripts/test_domain_replay.py` 的合成回放与局限声明）。

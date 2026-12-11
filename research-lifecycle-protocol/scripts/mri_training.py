@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
+import sys
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
@@ -29,12 +31,37 @@ END = "<!-- END RLP MRI TRAINING -->"
 #: v3.0：`budget` 改为 `compute`（实际算力条件：卡数/时长/迭代数），不是额度，也不参与许可。
 REPORT_FIELDS = ("compute", "learning_rate", "optimizer", "input", "output",
                  "mask", "normalization", "checkpoint")
+#: v3.0：`report_ref` 与 GT-free 的 `selection_source_ref` 都是**可选**引用。
+#: 条件直接写在配置里同样有效；不再要求独立报告文件或独立预注册文件。
 LEGACY_REPORT_FIELDS = ("budget",)   # 历史报告仍可读：写了 budget 就当 compute 用
 #: 有 GT 时的合法主指标。`NMSE` 不再默认等同 `complex_NMSE`（Contract §6.1）。
 GT_METRICS = ("PSNR", "complex_NMSE")
+
+
+def _is_gt_metric(name: Any) -> bool:
+    """指标名是否**需要全采样参考**。
+
+    只看名字是不够的，但名字是最便宜的第一道闸：`psnr`、`NMSE`、`magnitude_NMSE`、
+    `SSIM` 都需要 GT。真正的信息泄漏仍由输入/损失/代码流检查负责（DP5/DP6）。
+    """
+    if not isinstance(name, str):
+        return False
+    text = name.strip().casefold().replace("_", "").replace("-", "").replace(" ", "")
+    # 明确指出「不依赖全采样参考」的限定词：测量域残差、留出集残差、一致性损失等。
+    # 这些即使名字里带 nmse/residual，也不能按名字判成 GT 指标。
+    qualifiers = ("holdout", "residual", "measurement", "lambda", "consistency",
+                  "loss", "self", "proxy")
+    if any(token in text for token in qualifiers):
+        return False
+    # 规范图像域指标（大小写、下划线、连字符不敏感）
+    canonical = ("psnr", "ssim", "complexnmse", "magnitudenmse", "nmse",
+                 "mse", "rmse", "mae", "snr")
+    return text in canonical
 #: GT-free 选模必须事前冻结的字段（Contract §2.3）。
 GT_FREE_FIELDS = ("selection_metric", "metric_direction", "metric_source",
-                  "selection_scope", "stop_rule", "selection_source_ref")
+                  "selection_scope", "stop_rule")
+#: 可选引用：写了就必须存在；不写就用配置本身承载条件。
+GT_FREE_OPTIONAL_REFS = ("selection_source_ref",)
 DIRECTIONS = ("maximize", "minimize")
 #: MRI-10：灵敏度来源。默认 dataset_stored；joint_estimation 是唯一方法类别例外。
 CSM_MODES = ("dataset_stored", "joint_estimation", "not_applicable")
@@ -199,12 +226,21 @@ def report_lint_status(text: str) -> Dict[str, Any]:
 
 def validate_report_ref(report: Dict[str, Any], project: Path,
                         selection: str, csm_mode: str) -> Dict[str, Any]:
-    """训练前报告必须真实存在、内容与配置一致，摘要进入绑定。
+    """训练前报告**可选**：给了就必须真实存在且与配置一致。
 
-    `report_ref` 只检查非空等于没有检查：报告可以不存在，或写着另一套配置。
-    这里要求文件存在、可读，并且同时提到本次的 `selection` 与 `csm.mode`；
-    它的 SHA-256 进入绑定摘要；报告被改动后摘要不再匹配，复核时报不一致。
+    v3.0：不再强制独立编号报告，也不要求哈希绑定才能跑实验。若项目确实写了一份
+    报告文件（`report_ref`），才检查它存在、可读，并提到本次 `selection` 与
+    `csm.mode`——避免「写了报告却描述另一套配置」。没有 `report_ref` 时返回
+    `{"path": None, "declared_in_config": True}`，即条件由配置本身承载。
     """
+    raw_ref = report.get("report_ref")
+    if raw_ref is not None and not isinstance(raw_ref, str):
+        raise ValueError(
+            "MRI_TRAINING_REPORT_REF: report_ref 必须是路径字符串或省略"
+            f"（当前是 {type(raw_ref).__name__}）")
+    if not _text(raw_ref):
+        return {"path": None, "sha256": None, "bytes": 0, "lint": None,
+                "declared_in_config": True}
     reference = report["report_ref"]
     path = _resolve_source(project, reference)
     if path is None:
@@ -238,8 +274,6 @@ def validate_report(report: Dict[str, Any], project: Path,
             report = dict(report, compute=report[legacy])
             break
     missing = [field for field in REPORT_FIELDS if not _text(report.get(field))]
-    if not _text(report.get("report_ref")):
-        missing.append("report_ref")
     if missing:
         raise ValueError("MRI_TRAINING_REPORT: 缺少 " + ", ".join(missing))
     csm = validate_csm(report, project, profile)
@@ -250,6 +284,14 @@ def validate_report(report: Dict[str, Any], project: Path,
     summary: Dict[str, Any] = {"selection": selection, "csm": csm,
                                "report_ref": validate_report_ref(
                                    report, project, selection, csm["mode"])}
+
+    model_selection = (getattr(profile, "config", {}) or {}).get("model_selection") \
+        if getattr(profile, "active", False) else None
+    if isinstance(model_selection, dict) and \
+            model_selection.get("uses_loss_measurements") is True:
+        raise ValueError(
+            "MRI_TRAINING_SELECTION: model_selection.uses_loss_measurements 必须为 false"
+            "（用留出测量损失选模会造成信息泄漏）")
 
     if selection == "full_val_gt":
         metric = report.get("best_val_metric")
@@ -282,20 +324,24 @@ def validate_report(report: Dict[str, Any], project: Path,
             "MRI_TRAINING_SELECTION: GT-free 选模缺少冻结字段 " + ", ".join(missing))
     if report.get("metric_direction") not in DIRECTIONS:
         raise ValueError("MRI_TRAINING_SELECTION: metric_direction 必须为 maximize 或 minimize")
-    source = _resolve_source(project, report["selection_source_ref"])
-    if source is None:
-        raise ValueError(
-            "MRI_TRAINING_SELECTION: selection_source_ref 必须指向已存在的预注册文件")
+    reference = report.get("selection_source_ref")
+    if _text(reference):
+        source = _resolve_source(project, reference)
+        if source is None:
+            raise ValueError(
+                "MRI_TRAINING_SELECTION: selection_source_ref 指向的文件不存在"
+                "（可指向实验配置、实验计划或方法说明；也可以不写）")
     if _text(report.get("best_val_metric")):
         raise ValueError(
             "MRI_TRAINING_SELECTION: GT-free 训练不得声明 best_val_metric"
             "（GT 指标不参与无 GT 选模）")
     # GT-free 选模指标本身不能是需要 GT 的指标（PSNR / NMSE 等）。否则「无 GT 选模」
     # 只是一句声明，实际仍在用 GT 调参。
-    if report["selection_metric"] in GT_METRICS:
+    if _is_gt_metric(report["selection_metric"]):
         raise ValueError(
             "MRI_TRAINING_SELECTION: GT-free 的 selection_metric 不能是 "
-            f"{report['selection_metric']}（那是需要 GT 的指标）")
+            f"{report['selection_metric']}（PSNR/SSIM/NMSE 这类指标需要全采样参考，"
+            "不能用于无 GT 选模）")
     # 选模范围不得落在测试划分上（用测试集挑模型等于用测试 GT 调参）。
     scope = str(report.get("selection_scope") or "")
     for word in ("test", "测试"):
@@ -329,17 +375,59 @@ def validate_report(report: Dict[str, Any], project: Path,
 
 
 # NOTE (v3.0): ``execution_binding()`` was deleted together with the execution gate it
-# fed (PEIG/AALG receipts). The science check it wrapped is ``validate_report()`` above,
-# which remains the single entry for validating a training report against the domain
-# profile and the two legal selection protocols. The new run/report tooling must call
-# ``validate_report()`` directly; it must not re-introduce a receipt-shaped binding.
+# fed. ``validate_report()`` above is an **optional, callable** science check: it validates a
+# training configuration against the domain profile and the two legal selection protocols.
+# No production path is required to call it (running an experiment needs no approval), and
+# any report or analysis step that wants the check may call it directly. It must not be
+# turned back into a receipt-shaped gate.
+
+
+def op_validate(config_path: Path, project: Path) -> int:
+    """`validate`：对一个真实训练配置跑一次科学检查（可选的、可执行的入口）。
+
+    这是 SKILL 所说「报告/分析阶段调用领域检查」的那条命令。它不做许可：
+    配置通过不授予执行权，不通过也不阻止训练，只是把错误码贴给研究者。
+    """
+    try:
+        payload = json.loads(Path(config_path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        print(f"[env] 配置不可读：{exc}", file=sys.stderr)
+        return 3
+    report = payload.get("mri_training") if isinstance(payload, dict) else None
+    if not isinstance(report, dict):
+        report = payload if isinstance(payload, dict) else {}
+    profile_id, profile = _active_profile_for(project)
+    try:
+        selection, summary = validate_report(report, Path(project), profile)
+    except ValueError as exc:
+        print(f"[FAIL] {exc}", file=sys.stderr)
+        return 3
+    print(json.dumps({"profile": profile_id or None, "selection": selection,
+                      "summary": summary}, ensure_ascii=False, indent=2))
+    return 0
+
+
+def _active_profile_for(project: Path):
+    """项目级领域 profile（没有就返回不激活的报告）——只用于本 CLI。"""
+    import domain_profile as dp
+    for profile_id in dp.PROFILE_IDS:
+        report = dp.load(Path(project), profile_id)
+        if getattr(report, "active", False):
+            return profile_id, report
+    return "", dp.ProfileReport(profile="")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["sync-agents"])
-    parser.add_argument("project", type=Path)
+    parser.add_argument("action", choices=["sync-agents", "validate"])
+    parser.add_argument("project", type=Path, help="项目根")
+    parser.add_argument("--config", type=Path, default=None,
+                        help="validate：要检查的训练配置 JSON")
     args = parser.parse_args()
+    if args.action == "validate":
+        if args.config is None:
+            parser.error("validate 需要 --config <配置.json>")
+        return op_validate(args.config, args.project)
     try:
         updated = sync_agents(args.project)
     except (OSError, ValueError) as exc:

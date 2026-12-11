@@ -25,7 +25,7 @@
   - 定期体检
   - 怀疑伪进展
   - 恢复动作前后对照
-- 自动触发（`recover`，需先过防重入守卫）：信号 `pseudo_progress`, `stagnation`；前提：always_available。同一失败可以自由重试；只有反复失败且无新信息时才建议换方法。
+- 自动触发（`recover`）：信号 `pseudo_progress`, `stagnation`；前提：always_available。同一失败可以自由重试；只有反复失败且无新信息时才建议换方法。
 - registry 声明：`event_or_manual`；自然语言示例：「检查科研 loop 健康度」、「有在真正推进科研吗」、「check research loop health」
 - 不触发的情形：显式否定、意图歧义、只陈述问题而无执行请求（先只读诊断并要求确认）。
 

@@ -24,7 +24,7 @@
 - 适用条件：
   - 当前表示被判定为局部最优或同构候选堆积
   - 用户明确要求换范式
-- 自动触发（`recommend`，需先过防重入守卫）：信号 `stagnation`；前提：registry trigger=manual_or_stagnation；权限层 discovery（可在授权的 Autonomous Loop 内自动触发受控 Discovery）。同一失败可以自由重试；只有反复失败且无新信息时才建议换方法。
+- 自动触发（`recommend`）：信号 `stagnation`；前提：registry trigger=manual_or_stagnation；权限层 discovery（可在授权的 Autonomous Loop 内自动触发受控 Discovery）。同一失败可以自由重试；只有反复失败且无新信息时才建议换方法。
 - registry 声明：`manual_or_stagnation`；自然语言示例：「跳出当前思路」、「换一个完全不同的数学建模角度」、「escape local paradigm」
 - 不触发的情形：显式否定、意图歧义、只陈述问题而无执行请求（先只读诊断并要求确认）。
 

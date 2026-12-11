@@ -123,9 +123,10 @@ class TestI2MHandoff(ContinuityCase):
                               "falsifier": "f"})
         state = self.reload()
         plan = dict(shared.MINIMAL_PLAN, gpu_required=True)
-        self.assertIn("I2M51", i2m._rules(i2m.minimal_test_errors(state, plan)))
-        self.assertIn("I2M52", i2m._rules(i2m.minimal_test_errors(
-            state, plan, gate={"status": "HOLD", "errors": ["PEIG"]})))
+        # v3.0：没有执行资格/门禁要求；最小实验只受科学条件约束
+        self.assertEqual(i2m._rules(i2m.minimal_test_errors(state, plan)), set())
+        self.assertEqual(i2m._rules(i2m.minimal_test_errors(
+            state, plan, gate={"status": "HOLD", "errors": ["legacy"]})), set())
         step = i2m.transition(state, insight=shared.insight(), route_dir=self.route,
                               hypothesis_id=HID)
         self.assertFalse(step.get("dispatched", False))

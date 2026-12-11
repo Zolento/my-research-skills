@@ -255,8 +255,8 @@ class TestBoundariesAndAnchors(TasteCase):
                        "budget", "gpu"):
             self.assertNotIn(banned, verdict)
         state = shared.progress_fixture()[0]
-        self.assertIn("I2M51", i2m._rules(i2m.minimal_test_errors(
-            state, dict(shared.MINIMAL_PLAN, gpu_required=True))))
+        self.assertEqual(i2m._rules(i2m.minimal_test_errors(
+            state, dict(shared.MINIMAL_PLAN, gpu_required=True))), set())
         self.assertIn("I2M49", i2m._rules(i2m.minimal_test_errors(
             state, dict(shared.MINIMAL_PLAN, fairness={"capacity": True}))))
 

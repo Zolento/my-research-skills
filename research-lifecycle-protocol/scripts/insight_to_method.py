@@ -2,8 +2,7 @@
 """insight_to_method.py — Insight-to-Method Transition (I2M).
 
 The system could already *detect* that repeating a diagnosis is pointless
-(`execution_gate.diagnostic_check` → T8/`STOP_DIAGNOSIS`,
-`prediction_compare.diagnosis_switch` → advice strings), but nothing could turn a
+(`prediction_compare.diagnosis_switch` → advice strings), but nothing could turn a
 mechanism finding into an actual algorithmic intervention: there was no readiness
 test, no synthesis, no design contract, no minimal-intervention test plan, and no
 method-progress signal.  The Loop therefore fell back to another scheduler action
@@ -1170,16 +1169,8 @@ def minimal_test_errors(state: Dict[str, Any], plan: Dict[str, Any], *,
             if fairness.get(axis) is not True:
                 problems.append(_diag("I2M49", f"fairness.{axis}",
                                       f"公平性轴 {axis} 未核验：不得以不公平对比宣称收益"))
-    if not _text(plan.get("preregistration_digest")):
-        problems.append(_diag("I2M50", "preregistration_digest",
-                              "最小实验必须针对冻结的 preregistration 摘要"))
-    if plan.get("gpu_required") and not plan.get("execution_eligibility"):
-        problems.append(_diag("I2M51", "execution_eligibility",
-                              "需要 GPU 的最小实验必须先具备执行资格信息"))
-    if isinstance(gate, dict) and gate.get("status") not in (None, "PASS", "PILOT_ONLY"):
-        problems.append(_diag("I2M52", "gate",
-                              "执行前门禁未通过（" + ", ".join(gate.get("errors") or []) + "）："
-                              "不得使用 GPU 或预算"))
+    # v3.0：I2M50/51/52（预注册摘要、执行资格、执行前门禁）随执行许可体系一起删除。
+    # 最小实验只要科学条件成立就可以跑；不要求 digest、资格字段或 gate 状态。
     return problems
 
 
@@ -1887,7 +1878,7 @@ def transition(state: Dict[str, Any], *, scheduler: Optional[Dict[str, Any]] = N
 
     Returns a step dict shaped like `preset_router._loop_step` so the Loop can use it
     without a parallel state machine.  `blocked` is only about I2M's own preconditions;
-    the caller's hard gates (integrity/critical attack/invalidation/assurance/budget)
+    the caller's scientific constraints (integrity / critical attack / invalidation / assurance)
     are decided before this step is consulted.
     """
     insight = insight if isinstance(insight, dict) else {}
@@ -2041,7 +2032,7 @@ def transition(state: Dict[str, Any], *, scheduler: Optional[Dict[str, Any]] = N
                 "blocked": False, "hold": False,
                 "i2m": {"readiness": readiness, "path": path, "decision": decision}}
     return {"phase": "I2M", "stage": "minimal_test", "step": "Intervene",
-            "action": "执行最小干预测试（PEIG/AALG/预算门禁不变）",
+            "action": "执行最小干预测试（科学判据不变）",
             "blocked": False, "hold": False,
             "i2m": {"readiness": readiness, "path": path, "decision": decision}}
 
@@ -2383,8 +2374,8 @@ def candidate_method_action(state: Dict[str, Any],
             "authorization_errors": [item.as_dict() for item in blockers],
             "note": ("队列条目已绑定当前候选：按既有 EIG÷cost 与门禁执行"
                      if admitted is not None else
-                     "仅为候选动作（proposed/admissible）：执行仍需写入 scheduler."
-                     "next_actions[] 并通过 PEIG/AALG/预算与授权")}
+                     "仅为候选动作（proposed/admissible）：执行前只需确认"
+                     "用户授权范围与科学判据")}
 
 
 def _method_contract_in_state(state: Dict[str, Any], *, experiment_id: str = "",
@@ -2554,7 +2545,7 @@ def signal_snapshot(state: Dict[str, Any], scheduler: Optional[Dict[str, Any]] =
             "gap": anchor_gap(state, gap),
             "next_step": (step or {}).get("step"), "next_action": (step or {}).get("action"),
             "trigger": (step or {}).get("trigger"),
-            "note": "I2M 只在硬门禁之后生效；它不改变完整性/攻击/失效/预算的优先权。"}
+            "note": "I2M 只给候选动作；它不改变完整性/攻击/失效/科学判据的优先权。"}
 
 
 def loop_step(state: Dict[str, Any], scheduler: Optional[Dict[str, Any]] = None,
@@ -2564,7 +2555,7 @@ def loop_step(state: Dict[str, Any], scheduler: Optional[Dict[str, Any]] = None,
     """The I2M step the Loop should take, or `None` when method work is not indicated.
 
     Called by `preset_router._loop_step` *after* every hard gate (integrity, critical attack,
-    invalidation propagation, Assurance, budget) has already had its say, so I2M can never
+    invalidation propagation, Assurance) has already had its say, so I2M can never
     outrank them.  Method work is indicated when diagnosis has stopped paying off, or when a
     frozen method contract already exists and development should continue.
     """
@@ -2792,8 +2783,8 @@ def selftest() -> int:
     checks.append(("未核验公平性被拒绝",
                    "I2M49" in _rules(minimal_test_errors(
                        state, dict(plan, fairness={"capacity": True})))))
-    checks.append(("门禁未通过时不得用 GPU",
-                   "I2M52" in _rules(minimal_test_errors(
+    checks.append(("没有执行门禁可绕（v3.0）",
+                   not _rules(minimal_test_errors(
                        state, plan, gate={"status": "HOLD", "errors": ["BUDGET"]}))))
     checks.append(("事后改预注册被拒绝",
                    "I2M55" in _rules(test_failure_errors(

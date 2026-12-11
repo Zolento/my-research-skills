@@ -6,9 +6,12 @@
 格式：`## <version> — <date>`，条目分为 Added / Changed / Fixed / Security / Docs。
 每个版本的权威说明见 `docs/releases/<version>.md`。
 
-## Unreleased — 2026-12-04
+## 历史开发记录（未发布，已被 3.0.0 取代）
 
-派发范围与收据身份。尚未发布；正式稳定版仍为 2.5.0。
+> 以下 2.6 阶段的「派发范围与收据身份」改动**从未发布**，其机制（签发、收据、
+> GPU 时预算、重试配额）已在 3.0.0 中全部删除。保留原文只作为开发历史，不是现行规范。
+
+### 2.6 开发草案（未发布）：派发范围与收据身份
 
 ### Changed
 
@@ -155,6 +158,22 @@
 - **Insight 认证**：不再强制 R9.O 收据（生产者已删除）；无收据时要求结果已被解释。
 - **领域检查**：`check --project` 能看见控制根/路线级配置；配置非法时结果校验 fail-closed；
   陈旧 `scheduler.json` 只提示；决策轨迹不再写虚构的优先级标签。
+- **GPU 时彻底退出许可链路**：历史预算字段保留为历史信息；`research-loop` 不再以预算为停止
+  条件；`AGENTS.project.md` 不再要求「扩大预算」授权；MRI profile 示例改为 `observed_gpu_hours`。
+- **Agent 指令面**：`research-loop.requires` 只剩 `research-state.json`；循环改为
+  Read→Choose→Design→Check→Run→Analyse→Next；删除 PEIG/AALG 与 R8/R9.O 强制措辞；
+  缺认知投影不再算漂移。
+- **编号作用域**：新增 `--scope route|project`；`new` 拒绝重建已存在身份；删除按最大编号推荐复用。
+- **身份与结果路径分离**：运行记录只写 `results/<route>/<XID>/`，不再写进代码目录或控制根。
+- **MRI 报告绑定**：`report_ref` / `selection_source_ref` 改为可选；删除 `execution_binding`
+  唯一入口与 receipt digest 表述；保留全部物理与泄漏约束。
+- **MRI 检查入口与判据**：新增 `mri_training.py validate --config`；GT 指标改规范名匹配
+  （含 `NMSE`/`SSIM`，仍允许测量域残差）；`uses_loss_measurements` 在 `validate_report` 同样拒绝。
+- **复核追加修复**：`scientific-replanning` 不再恒 HOLD；`switch` 容忍缺 scheduler；
+  删除 12 份 Preset 的「防重入守卫」措辞与 `I2M50/51/52`；缺认知索引降为 advisory；
+  旧预算键不再投影为用户资源；上下文超预算改为 advisory；`results` 父级符号链接被拒；
+  结果目录按数字等价复用；历史字母编号不跨路线；并发 `mark` 加短时本机锁；
+  启动前状态与死进程判定如实记录。
 
 ### Docs
 

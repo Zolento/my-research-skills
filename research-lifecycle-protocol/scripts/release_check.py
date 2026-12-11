@@ -109,6 +109,7 @@ EXPECTED_TEST_SUITES = (
     "test_v3_workflow.py",
     "test_v3_identity.py",
     "test_v3_runtime.py",
+    "test_v3_freedom.py",
     "test_layout_guard.py",
     "test_mri_training.py",
     "test_report_lint.py",

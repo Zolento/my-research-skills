@@ -24,7 +24,7 @@
 - 适用条件：
   - 策略改动后需要回归验证
   - 怀疑自进化无效
-- 自动触发（`recover`，需先过防重入守卫）：信号 `evolution_due`；前提：strategy_revision_pending。同一失败可以自由重试；只有反复失败且无新信息时才建议换方法。
+- 自动触发（`recover`）：信号 `evolution_due`；前提：strategy_revision_pending。同一失败可以自由重试；只有反复失败且无新信息时才建议换方法。
 - registry 声明：`manual_or_scheduled`；自然语言示例：「做一次历史研究回放」、「检验自进化策略是否真的更好」、「evaluate discovery replay」
 - 不触发的情形：显式否定、意图歧义、只陈述问题而无执行请求（先只读诊断并要求确认）。
 

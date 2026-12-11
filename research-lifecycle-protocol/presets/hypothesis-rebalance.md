@@ -25,7 +25,7 @@
   - 单一岛屿/算子占比过高
   - 结构签名过于集中
   - 探索下限未被满足
-- 自动触发（`recover`，需先过防重入守卫）：信号 `portfolio_convergence`；前提：concentration_above_threshold。同一失败可以自由重试；只有反复失败且无新信息时才建议换方法。
+- 自动触发（`recover`）：信号 `portfolio_convergence`；前提：concentration_above_threshold。同一失败可以自由重试；只有反复失败且无新信息时才建议换方法。
 - registry 声明：`manual_or_scheduled`；自然语言示例：「所有 idea 都一样」、「重新平衡假设组合」、「rebalance hypothesis portfolio」
 - 不触发的情形：显式否定、意图歧义、只陈述问题而无执行请求（先只读诊断并要求确认）。
 

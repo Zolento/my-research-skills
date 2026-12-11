@@ -32,7 +32,7 @@ plus evidence feedback plus an updated search policy.
 | Search-operator meta-memory | `scheduler.json` → `operator_stats` |
 | EIG producer/consumer split | `predicted_information_gain` / `observed_delta` |
 | Cross-stage ordering | eight-level `next_action_policy.priority` |
-| Bounded diagnosis | PEIG/AALG route ledger |
+| Bounded diagnosis | `prediction_compare` switch advice（advisory，不是门禁） |
 | Exploration operators and QD archive | `P1`—`P6`, `local`, 12 operators |
 | Structural equivalence audit | `structural_equivalence_check.py` |
 | Human views | `STATUS.md`, `INDEX.md`, `routes/<R>/docs/` |
@@ -76,7 +76,7 @@ The `cognition/` directory sits in the route control plane, beside `populations/
 | R3—R6 | strategy priors, existing mechanisms, competitions | `mechanism_*`, `competition_*` | `P1`—`P6`, QD archive, `P3` typed intermediate |
 | R7 | mechanisms and competitions under attack | — | attack surfaces, `assurance` five-tuple |
 | R8 | pending predictions | `prediction_freeze` | ten-key contract, single-direction upgrade |
-| R9 | failure constraints | — | EIG, PEIG/AALG |
+| R9 | failure constraints | — | 科学判据与真实资源状态 |
 | R9.O | frozen predictions | `anomaly_record`, `prediction_assessment` | five outcome classes |
 | R10 | refuted mechanisms | `mechanism_refute`, `mechanism_weaken`, `mechanism_reactivate` | five dispositions, two closures |
 | R11 | rebuild trigger | `mechanism_merge`, `mechanism_revise` | `state_version` +1, invalidation fixpoint |

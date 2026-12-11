@@ -310,12 +310,15 @@ class TestLoopRecovery(unittest.TestCase):
                           index_missing=context["index_missing"],
                           projection=context["index"]), context
 
-    def test_a_missing_projection_triggers_context_recovery(self):
+    def test_a_missing_projection_is_not_a_drift(self):
+        """v3.0：缺派生视图不要求先恢复；按需重建即可，不抢占科研动作。"""
         with tempfile.TemporaryDirectory() as temp:
             state_path = self._project(pathlib.Path(temp) / "A")
             decision, _ = self._trigger(state_path, build=False)
-            self.assertEqual(decision["action"], "RECOVER")
-            self.assertEqual(decision["selected"]["preset_id"], "context-drift-recovery")
+            self.assertNotEqual((decision["selected"] or {}).get("preset_id"),
+                                "context-drift-recovery")
+            self.assertFalse(decision["signals"]["context_drift"]["detected"])
+            self.assertTrue(decision["signals"]["context_drift"]["projection_missing"])
 
     def test_a_built_matching_index_has_nothing_to_recover(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -910,7 +913,10 @@ class TestProvidedLibraryIntegration(unittest.TestCase):
             # Without a trigger evaluation there is no auto route, even for a drifting project.
             self.assertEqual(pr.resolve("")["action"], "HOLD")
             self.assertEqual(pr.resolve("")["hold_reason"], "no_intent_matched")
-            decision = pr.trigger(context["state"], index=None, index_missing=True,
+            # 真正需要处理的漂移：投影存在但与 canonical 不一致（缺投影不算漂移）。
+            stale = dict(context["index"] or {})
+            stale["state_version"] = int(context["state"].get("state_version") or 0) + 5
+            decision = pr.trigger(context["state"], index=stale, index_missing=False,
                                   projection=context["index"])
             self.assertEqual(decision["action"], "RECOVER")
             routed = pr.resolve("", extra_triggers=[c for c in decision["candidates"]

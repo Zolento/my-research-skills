@@ -25,7 +25,7 @@
   - 索引缺失或与 canonical 不一致
   - handoff 记录缺失
   - 会话上下文丢失
-- 自动触发（`recover`，需先过防重入守卫）：信号 `context_drift`, `memory_drift`；前提：drift_detected。同一失败可以自由重试；只有反复失败且无新信息时才建议换方法。
+- 自动触发（`recover`）：信号 `context_drift`, `memory_drift`；前提：drift_detected。同一失败可以自由重试；只有反复失败且无新信息时才建议换方法。
 - registry 声明：`event`；自然语言示例：「Skill 规则丢了，恢复上下文」、「上下文压缩以后重新确认规则」、「recover from context drift」
 - 不触发的情形：显式否定、意图歧义、只陈述问题而无执行请求（先只读诊断并要求确认）。
 

@@ -127,14 +127,14 @@ class TestOneSeriesManyTasks(IdentityBase):
         self.assertEqual(self.xids(), [xid])
         self.assertEqual(len(self.series()[0]["runs"]), 4)
 
-    def test_the_reuse_hint_is_printed_not_enforced(self):
+    def test_new_does_not_recommend_a_reuse_target_by_number(self):
+        """v3.0 §6.5：不再按最大编号推荐复用对象；新 X 仍可创建。"""
         first = self.new("hinted")
         proc = self.project.experiment("new", "--project", ".", "--route", "F",
                                        "--title", "another", "--json")
         payload = json.loads(proc.stdout)
         self.assertIn(first, payload["existing_series"])
-        self.assertIn("--variant", payload["reuse_hint"])
-        # 提示不是门禁：新 X 仍然被创建。
+        self.assertNotIn("reuse_hint", payload)
         self.assertNotEqual(payload["xid"], first)
 
 

@@ -279,18 +279,13 @@ class TestContractAndTestGates(unittest.TestCase):
         self.assertEqual(decision["decision"], i2m.DECISION_CONTINUE)
         self.assertIn("设计→实现→有效性", decision["reason"])
 
-    def test_7_no_execution_eligibility_means_no_gpu(self):
-        """Scenario 7: the pre-execution gates keep their authority over I2M."""
+    def test_7_a_gpu_minimal_test_needs_no_execution_eligibility(self):
+        """v3.0：没有执行资格字段、没有 gate 状态，最小实验照样可以跑。"""
         state, _ = progress_fixture()
         plan = dict(MINIMAL_PLAN, gpu_required=True)
-        self.assertIn("I2M51", i2m._rules(i2m.minimal_test_errors(state, plan)),
-                      "需要 GPU 但缺少执行资格信息时必须拒绝")
-        self.assertIn("I2M51", i2m._rules(i2m.minimal_test_errors(
-            state, plan, gate={"status": "HOLD", "errors": ["PEIG"]})))
-        eligible = dict(plan, execution_eligibility={"peig": "PASS"},
-                        preregistration_digest="sha256:pre")
-        self.assertFalse(i2m.minimal_test_errors(
-            state, eligible, gate={"status": "PASS"}))
+        self.assertEqual(i2m.minimal_test_errors(state, plan), [])
+        self.assertEqual(i2m.minimal_test_errors(
+            state, plan, gate={"status": "HOLD", "errors": ["legacy"]}), [])
 
     def test_7b_an_unfair_comparison_is_refused(self):
         state, _ = progress_fixture()
@@ -648,15 +643,14 @@ class TestDecisionIntegrity(unittest.TestCase):
         self.assertNotEqual(candidate["state"], "authorized_in_queue")
         self.assertIn("I2M92", {item["rule"] for item in candidate["authorization_errors"]})
 
-    def test_i2m_cannot_bypass_the_execution_gate(self):
-        """Requirement 13: PEIG/AALG/budget refusals are not overridable by I2M."""
+    def test_i2m_has_no_execution_gate_to_bypass(self):
+        """v3.0：I2M 不再有执行门禁可绕；它也只能给候选，不能自己开始运行。"""
         state, _ = progress_fixture()
-        self.assertIn("I2M52", i2m._rules(i2m.minimal_test_errors(
-            state, MINIMAL_PLAN, gate={"status": "HOLD", "errors": ["PEIG"]})))
-        self.assertIn("I2M51", i2m._rules(i2m.minimal_test_errors(
-            state, dict(MINIMAL_PLAN, gpu_required=True))))
         self.assertFalse(hasattr(i2m, "execute_experiment"))
         self.assertFalse(hasattr(i2m, "grant_gpu"))
+        self.assertEqual(i2m.minimal_test_errors(
+            state, dict(MINIMAL_PLAN, gpu_required=True),
+            gate={"status": "HOLD", "errors": ["legacy"]}), [])
 
     def test_a_valueless_planned_experiment_does_not_hold_the_queue(self):
         state, scheduler = progress_fixture(stagnant=True)
