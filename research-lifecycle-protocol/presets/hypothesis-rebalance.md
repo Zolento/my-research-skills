@@ -1,12 +1,12 @@
 # Preset: `hypothesis-rebalance` — 假设组合再平衡 / Hypothesis Portfolio Rebalance
 
-> 提供版协议正文（逐字保留）+ 本仓库的机器可校验章节。加载时先读 `shared-contract.md`与选中的**这一个** Preset，不要一次注入全部 16 份。
+> 本文件描述一种独立的科研能力。它不授予执行权限，也不是编排系统。加载时先读 `shared-contract.md` 与本 Preset，不一次注入全部预设。
 
 | 字段 | 值 |
 |---|---|
 | preset id | `hypothesis-rebalance` |
 | 顶层入口 | `explore` |
-| 执行方式 | 直接运行（无需授权）|
+| 操作性质 | 在用户既有授权内使用科研能力（不产生新的执行许可）|
 | registry trigger | `manual_or_scheduled` |
 | 分组 / 优先级 | `evolution` / 85（越小越优先）|
 | 协议来源 | 提供版 `presets/hypothesis-rebalance.md` 正文 + 本仓库 9 节契约 |
@@ -17,7 +17,7 @@
 
 - 中文意图：度量候选在同构轴上的集中度，并按既有算子/岛屿菜单再平衡；不新增候选家族分类
 - English intent: measure portfolio concentration on existing structural axes and rebalance menus
-- 入口 `explore`；执行无需授权；共同约束见 [shared-contract.md](../shared-contract.md)。
+- 入口 `explore`；共同约束见 [shared-contract.md](../shared-contract.md)。
 
 ## 2. 触发条件
 
@@ -56,13 +56,13 @@
 
 ## 6. 执行步骤
 
-**提供版执行协议（逐字）：**
+**执行协议：**
 
 1. 从当前 QD archive、结构签名、机制模型、否证约束中识别重复组合；比较不同 niche 的贡献和证据覆盖。
 2. 明确哪些假设是同义变体、哪些在不同观察或干预下给出实质不同的预测；不凭词面多样性判定创新。
 3. 调用现有 P1—P6 及 R4/R6 的隔离种群规则，允许反转占优假设并保留少量高风险高发现潜力方向。
 4. 结合算力成本、证据等级与研究锚点提出 retain / pause / explore；淘汰不得跨越有效否证作用域，也不得自动改主锚点。
-5. 与合法调度器衔接，输出具体候选和将改变的下一次动作；无派遣接口时只报告建议。
+5. 输出具体候选与建议的下一项科学动作；Scheduler 或派遣接口不存在时只报告建议，不影响本能力。
 
 **在本仓库中实际执行的命令：**
 
@@ -77,7 +77,7 @@
 
 ## 7. 输出契约
 
-**提供版产出（逐字）：**
+**产出：**
 
 组合集中度、结构差异、新假设独立预测、重新平衡建议与追踪引用。
 
@@ -93,15 +93,15 @@
 - 允许写入：
   - 策略修订（append-only 修订日志）
 - canonical `research-state.json`：不写 canonical（只写策略记忆）。
-- 恢复动作记录到 `cognition/recovery-log.jsonl`；策略决策记录到 `scheduler.strategy_decisions[]`（皆为控制平面/遥测，不是科学事实）。
+- 不默认写恢复日志或调度遥测；需要时按实际科研需要生成，缺失不构成阻塞。
 
 ## 9. 停止、失败与恢复
 
-**提供版边界与退出（逐字）：**
+**边界与退出：**
 
 （提供版未给出边界）
 
 - 机器可读停止条件：
   - 已满足多样性下限（NO_CHANGE）
-- 失败处理：无法继续时 `HOLD`（退出码 4）并说明 `hold_reason`；不重复检查、不放宽科学判据。
+- 失败处理：该专项操作无法完成时如实报告原因；不阻塞无关科研，不放宽科学判据。
 - 恢复条件：状态变化后可再次尝试；同一失败连续多次没有新信息时，建议重新设计而不是继续重试

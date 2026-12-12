@@ -1,12 +1,12 @@
 # Preset: `research-audit` — 对抗审查 / Adversarial Research Audit
 
-> 提供版协议正文（逐字保留）+ 本仓库的机器可校验章节。加载时先读 `shared-contract.md`与选中的**这一个** Preset，不要一次注入全部 16 份。
+> 本文件描述一种独立的科研能力。它不授予执行权限，也不是编排系统。加载时先读 `shared-contract.md` 与本 Preset，不一次注入全部预设。
 
 | 字段 | 值 |
 |---|---|
 | preset id | `research-audit` |
 | 顶层入口 | `audit` |
-| 执行方式 | 直接运行（无需授权）|
+| 操作性质 | 在用户既有授权内使用科研能力（不产生新的执行许可）|
 | registry trigger | `manual` |
 | 分组 / 优先级 | `user` / 100（越小越优先）|
 | 协议来源 | 提供版 `presets/research-audit.md` 正文 + 本仓库 9 节契约 |
@@ -17,7 +17,7 @@
 
 - 中文意图：对科学正确性、创新性与实验公平性做对抗审查；只读，不推进 Discovery
 - English intent: adversarial read-only audit of correctness, novelty and fairness
-- 入口 `audit`；执行无需授权；共同约束见 [shared-contract.md](../shared-contract.md)。
+- 入口 `audit`；共同约束见 [shared-contract.md](../shared-contract.md)。
 
 ## 2. 触发条件
 
@@ -58,7 +58,7 @@
 
 ## 6. 执行步骤
 
-**提供版执行协议（逐字）：**
+**执行协议：**
 
 1. 确认被审对象、其精确版本及全部证据来源；区分论文文字、代码行为与真实实验产物。
 2. 按既有 R7/R10/R13 审核理论必要条件、结构近邻、替代解释、数据泄漏、容量/优化公平性、可识别性、统计有效性、Scope 和复现条件。
@@ -78,7 +78,7 @@
 
 ## 7. 输出契约
 
-**提供版产出（逐字）：**
+**产出：**
 
 经证据排序的关键漏洞及其判别、状态影响和阻断条件。不生成新研究方向；不能仅靠主观评分。
 
@@ -95,15 +95,15 @@
   - 审查报告
   - assurance[] 提案（写回由 R7 执行）
 - canonical `research-state.json`：不写 canonical（assurance[] 只在显式 R7 写回时由 R7 落盘）。
-- 恢复动作记录到 `cognition/recovery-log.jsonl`；策略决策记录到 `scheduler.strategy_decisions[]`（皆为控制平面/遥测，不是科学事实）。
+- 不默认写恢复日志或调度遥测；需要时按实际科研需要生成，缺失不构成阻塞。
 
 ## 9. 停止、失败与恢复
 
-**提供版边界与退出（逐字）：**
+**边界与退出：**
 
 （提供版未给出边界）
 
 - 机器可读停止条件：
   - 审查完成即停（不自动转执行）
-- 失败处理：无法继续时 `HOLD`（退出码 4）并说明 `hold_reason`；不重复检查、不放宽科学判据。
+- 失败处理：该专项操作无法完成时如实报告原因；不阻塞无关科研，不放宽科学判据。
 - 恢复条件：状态变化后可再次尝试；同一失败连续多次没有新信息时，建议重新设计而不是继续重试

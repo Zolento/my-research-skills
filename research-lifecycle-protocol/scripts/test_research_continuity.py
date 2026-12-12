@@ -185,13 +185,10 @@ class TestLoopLevelWiring(ContinuityCase):
         history.mkdir(parents=True, exist_ok=True)
         (history / "0001.json").write_text(json.dumps({"state_version": 1}), encoding="utf-8")
         step = pr._loop_step(self.ctx())
-        # 接管缺口被报告，且分类为 Cold Handoff（不是 Research Resume）
-        self.assertIn("Cold Handoff", step["resume_decision"]["route"])
+        # v3.0：有历史但没有 handoff 记录 ≠ 需要 Cold Handoff；直接 Research Resume。
+        self.assertIn("Research Resume", step["resume_decision"]["route"])
         self.assertTrue(step["resume_decision"]["bootstrap_forbidden"])
         self.assertIsNone(step["resume_decision"]["handoff_record"])
-        self.assertTrue(any("Cold Handoff" in note and "legacy_handoff.py take" in note
-                            for note in step["notes"]), step["notes"])
-        # Loop 不因接管未完成就停下（hold 已废弃），但也不得把接管写成已完成
         self.assertFalse(step["blocked"])
         self.assertFalse(step["hold"])
         self.assertIsNone(step["hold_reason"])
@@ -253,13 +250,13 @@ class TestEntryClassification(ContinuityCase):
         self.assertIn("Recover/HOLD", decision["route"])
         self.assertNotIn("Bootstrap", decision["route"])
 
-    def test_legacy_history_without_a_handoff_record_needs_a_cold_handoff(self):
-        # route history is what marks a project as legacy-and-unhanded (not the state version)
+    def test_legacy_history_without_a_handoff_record_resumes(self):
+        # A history file means the project has history, NOT that it is incompatible.
         history = self.route / "history"
         history.mkdir(parents=True, exist_ok=True)
         (history / "0001.json").write_text(json.dumps({"state_version": 1}), encoding="utf-8")
         decision = lh.resume_decision(self.state_path)
-        self.assertIn("Cold Handoff", decision["route"])
+        self.assertIn("Research Resume", decision["route"])
         self.assertTrue(decision["bootstrap_forbidden"])
 
     def test_a_valid_handoff_record_resumes(self):

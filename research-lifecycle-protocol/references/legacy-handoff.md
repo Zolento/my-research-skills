@@ -28,14 +28,14 @@ for projects with **no** state; this is not one of them.
 | **LH1** | The canonical state passes S1—S7 and V1—V24 | blocking |
 | **LH2** | Exactly one canonical state per route (DI-3) | blocking |
 | **LH3** | `state_version` is not below any version recorded under `history/` | blocking |
-| **LH4** | `scheduler.json`, when present, parses and its `state_version` matches the state | blocking |
+| **LH4** | `scheduler.json` 是可选历史遥测：存在但损坏或过期不影响接续 | info |
 | **LH5** | The research contract records a goal and a primary anchor | warning |
 | **LH6** | Every terminal experiment records a result and a code revision | warning |
 | **LH7** | No terminal experiment lacks a preregistration | warning (v3.0) |
 | **LH8** | `running` and `failed` experiments are reported and preserved | info |
 | **LH9** | Failures carry `negative_knowledge` or `stop_rules` | warning |
 | **LH10** | `ACCEPTED_LIMITATION` repairs are recovered as boundaries | info |
-| **LH11** | An existing `.execution` ledger means budget is already spent | info |
+| **LH11** | 存在历史 `.execution` ledger：只说明历史运行事实，旧预算/计数不参与现行科研 | info |
 | **LH12** | A pre-existing `cognition/index.json` still matches a fresh rebuild. *Drift* only: a `warning`-severity CM diagnostic describes the canonical state, is reported as a warning, and never refuses the takeover | blocking |
 | **LH13** | No prediction was frozen after its result existed | blocking |
 | **LH14** | The route keeps `README.md`, `STATUS.md` and `INDEX.md` | warning |
@@ -167,8 +167,9 @@ layer is a projection of the state plus the revision log.
 ## 何时**不**需要接管（Research Resume）
 
 已有 canonical `research-state.json` 时，日常续研（含 DSH `/loop` 每轮唤醒、`continue-research`、
-会话恢复、上下文压缩后重载）**直接** Research Resume：读 state + 认知投影 + Scheduler + 已有方法
-产物，继续未完成行动。**不要**为续研运行 `compatibility_audit`、生成接管报告或重建投影。
+会话恢复、上下文压缩后重载）**直接** Research Resume：读 state 与当前任务需要的文档/结果，
+继续未完成行动。认知投影与 Scheduler 是可选辅助。**不要**为续研运行 `compatibility_audit`、
+生成接管报告或重建投影；没有 handoff 记录也不是重新接管的理由。
 
 分类逻辑的唯一实现是 `scripts/legacy_handoff.py:resume_decision`（只读、可解释、四条出口：
 Bootstrap / Cold Handoff / Research Resume / Recover-or-HOLD）；本文档不重复定义。
@@ -182,7 +183,8 @@ Bootstrap / Cold Handoff / Research Resume / Recover-or-HOLD）；本文档不�
 > **已有 canonical `research-state.json` ＝ 已初始化项目。** 载入新版 Skill **不是**新项目，
 > **不得跑全新 Bootstrap（`B0`—`B6`）**。
 入口**仍然是 `continue-research`**（只有四个入口，接管不新增第五个）。
-首次接管执行**只读**兼容性审计并重建认知记忆：
+接管工具是**按需维护工具**，不是科研启动程序：只有当用户主动请求兼容性检查/迁移，或出现真实
+结构损坏、控制根歧义时，才运行只读兼容性审计或接管命令：
 ```sh
 python3 scripts/legacy_handoff.py detect --state .research-idea-pipeline/routes/<R>/research-state.json
 python3 scripts/legacy_handoff.py take   --state .research-idea-pipeline/routes/<R>/research-state.json

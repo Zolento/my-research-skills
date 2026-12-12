@@ -1,115 +1,80 @@
 # Preset: `research-recovery` — 科研状态恢复 / Research Recovery
 
-> 提供版协议正文（逐字保留）+ 本仓库的机器可校验章节。加载时先读 `shared-contract.md`与选中的**这一个** Preset，不要一次注入全部 16 份。
+> 本文件描述一种科研能力：从磁盘恢复当前研究上下文。它不授予执行权限，也不强制接管流程。
+> 加载时先读 `shared-contract.md` 与本 Preset，不一次注入全部预设。
 
 | 字段 | 值 |
 |---|---|
 | preset id | `research-recovery` |
 | 顶层入口 | `continue-research` |
-| 执行方式 | 直接运行（无需授权）|
+| 操作性质 | 只读恢复；用户只要求恢复时不启动实验 |
 | registry trigger | `manual` |
-| 分组 / 优先级 | `user` / 100（越小越优先）|
-| 协议来源 | 提供版 `presets/research-recovery.md` 正文 + 本仓库 9 节契约 |
 
 ## 1. 意图与入口
 
-用户换会话、换 Agent、上下文遗失或请求恢复当前科研工作；只做完整状态恢复，不擅自扩大到新实验。
+用户换会话、换 Agent、上下文遗失或请求恢复当前科研工作。目标是恢复理解，而不是扩大为新实验。
 
-- 中文意图：从磁盘而不是聊天历史恢复：重读 skill 契约、canonical state、认知投影与未完成任务
-- English intent: restore skill contract, research state, memory and in-flight tasks from disk
-- 入口 `continue-research`；执行无需授权；共同约束见 [shared-contract.md](../shared-contract.md)。
+- 中文意图：读取当前目标、相关 Research State、必要研究文档与真实运行记录，恢复科研上下文。
+- English intent: restore the current research context from disk — goal, state, documents and real run
+  records — without starting new experiments.
+- 入口 `continue-research`；共同边界见 [shared-contract.md](../shared-contract.md)。
 
 ## 2. 触发条件
 
-- 适用条件：
-  - 上下文被压缩或丢失
-  - 新会话开始
-  - skill 未加载
-- 自动触发：**不适用**（用户显式意图优先）。
-- registry 声明：`manual`；自然语言示例：「恢复之前的科研工作」、「上下文没了，恢复项目状态」、「resume research context」
-- 不触发的情形：显式否定、意图歧义、只陈述问题而无执行请求（先只读诊断并要求确认）。
+- 适用：上下文被压缩或丢失、新会话开始、需要重新载入项目科研背景。
+- 不适用：显式否定、意图歧义、只陈述问题而无恢复请求。
+- 有 canonical State 且项目已初始化时直接恢复，不因缺少认知索引、接管报告或历史 Scheduler 而额外操作。
 
 ## 3. 必需输入
 
-- `research-state.json`
-- `cognition/`
-- 加载顺序见 `shared-contract.md`：当前 `SKILL.md` → 项目 `AGENTS.md` → `shared-contract.md` → **本 Preset** → 必要 references。
+- canonical `research-state.json`（若存在）。
+- 当前研究目标、必要的路线文档、真实运行记录与最近结果。
+- 认知投影、handoff 记录、Scheduler 都是可选辅助；缺失不构成阻塞。
 
 ## 4. 允许与禁止
 
-- 允许：
-  - 重建认知投影
-  - 报告未完成任务与阻塞
-  - 调用 legacy_handoff detect/audit
-- 禁止：
-  - 修改 canonical 科学事实
-  - 重置 state_version/锚点/预算
-  - 补造历史预测
-- 共同硬边界见 `shared-contract.md`：canonical state 是唯一科学事实、只读请求不得触发执行、工程故障不得写成否证、容量与公平对照优先于 Preset；执行不需要授权，对外发布仍需用户同意。
+- 允许：读取 State、文档、日志与结果；按需重建认知投影；确实需要时调用 `legacy_handoff.py detect/audit`
+  做兼容性检查。
+- 禁止：修改 canonical 科学事实、重置 state_version/锚点、补造历史预测或接管报告。
+- 用户只要求恢复上下文时，不得自动启动实验或写科研状态；任何后续动作都在用户既有授权内。
 
 ## 5. 复用的阶段、脚本与检查器
 
-- 阶段：R0/R1 与 Legacy Handoff（`LH1`—`LH16`）
-- 脚本 / 检查器：
-  - `scripts/legacy_handoff.py`
-  - `scripts/cognition.py`
-  - `scripts/state_check.py`
-  - `scripts/prediction_compare.py`
-- 规则号：本仓库自身产生 `PR1`—`PR10`；科学判定仍由既有规则号给出。
+- 可选能力：`cognition.py`（认知投影/摘要）、`legacy_handoff.py`（按需兼容性检查）、
+  `state_check.py`（结构复核）。
+- R 阶段是能力标签，恢复不要求完成任何固定阶段。
 
 ## 6. 执行步骤
 
-**提供版执行协议（逐字）：**
+1. 读取当前研究目标、相关 Research State 与必要研究文档。
+2. 读取真实运行记录与最近结果；区分已完成、在途与未开始。
+3. 若 State 可读且项目已初始化，直接恢复科研上下文。
+4. 只有确实需要时才调用认知投影或兼容性工具；不默认执行 detect/audit/build/brief 全套。
+5. 用户只要求恢复时，报告恢复结果并停止；用户同时明确要求继续时，再按科研需要推进。
 
-1. 从安装位置确认 Skill 版本，读取对应入口、项目规则和授权。读取路线 State / Scheduler / Cognitive Memory、进程状态、最新实验与 Git 工作区状态。
-2. 检查 State/Memory 的来源版本、未完成 R10 修复、失败限制、已记录的事前判据与资源事实；必要时仅重建可派生记忆，不改历史结论。
-3. 针对在途 GPU/外部任务检查实际进程和产物；未知状态不自动重试。检查配置/代码/数据版本与原任务匹配。
-4. 恢复上一条已承诺且尚未完成的合法研究动作；区分真正阻断、可独立推进工作和已完成动作。
-5. 形成一份有限的恢复检查点；如果用户只要求恢复，报告状态并停止。若同时明确授权继续研究，再转 `research-loop`，沿用已记录的计算条件。
+**可选命令（不是必做链路）：**
 
-**在本仓库中实际执行的命令：**
-
-| # | 步骤 | 命令 |
+| # | 可选动作 | 命令 |
 |---|---|---|
-| 1 | 1 磁盘重载 | `python3 scripts/legacy_handoff.py detect --state <state>` |
-| 2 | 2 只读兼容性审计 | `python3 scripts/legacy_handoff.py audit --state <state>` |
-| 3 | 3 重建认知投影 | `python3 scripts/cognition.py build --state <state>` |
-| 4 | 4 恢复理解 | `python3 scripts/cognition.py brief --state <state>` |
-| 5 | 5 复用失败约束 | `python3 scripts/cognition.py recall --state <state>` |
-
-> 上表由 `preset_router.py run --preset research-recovery` 实际返回，文档与代码由 `test_preset_router` 断言一致。
+| 1 | 读取状态 | 直接读 `research-state.json`（或 `legacy_handoff.py detect` 按需） |
+| 2 | 兼容性检查 | 仅在真实结构问题时 `legacy_handoff.py audit --state <state>` |
+| 3 | 认知投影 | 仅在需要时 `cognition.py build --state <state>` |
+| 4 | 恢复摘要 | 按需 `cognition.py brief --state <state>` |
 
 ## 7. 输出契约
 
-**提供版产出（逐字）：**
-
-恢复的研究问题、可信机制、关键异常、被否证方向、运行中任务、下一个动作及无法恢复项。
-
-- 机器可读字段：
-  - `recovered`
-  - `unrecovered`
-  - `in_flight`
-  - `blockers`
-  - `next_action`
-  - 统一字段：`preset_id` / `status` / `entry` / `execution_scope` / `protocol` / `reused` / `observed` / `decision` / `steps` / `writes` / `changed_decision` / `next_action` / `canonical_untouched`。
+面向用户报告：恢复的研究问题、可信机制、关键异常、被否证方向、在途任务、下一个动作及无法恢复项。
+没有恢复到的信息如实说明。机器字段 `recovered` / `unrecovered` / `in_flight` / `next_action` 为接口兼容，
+不构成工作义务。
 
 ## 8. 状态写回
 
-- 允许写入：
-  - cognition/index.json
-  - cognition/context-brief.md
-  - handoff 报告
-- canonical `research-state.json`：不写 canonical。
-- 恢复动作记录到 `cognition/recovery-log.jsonl`；策略决策记录到 `scheduler.strategy_decisions[]`（皆为控制平面/遥测，不是科学事实）。
+- 默认不写 canonical `research-state.json`。
+- 认知投影、context brief、恢复日志都是可选辅助；按需生成，不默认写全套。
+- 不将缺失的派生文件当作状态损坏。
 
 ## 9. 停止、失败与恢复
 
-**提供版边界与退出（逐字）：**
-
-（提供版未给出边界）
-
-- 机器可读停止条件：
-  - 严重兼容性错误（LH blocking）
-  - 状态无法解析
-- 失败处理：无法继续时 `HOLD`（退出码 4）并说明 `hold_reason`；不重复检查、不放宽科学判据。
-- 恢复条件：状态变化后可再次尝试；同一失败连续多次没有新信息时，建议重新设计而不是继续重试
+- 停止：恢复完成、用户只要求恢复、或出现真实结构损坏（如 State 不可解析、控制根歧义）。
+- 真实损坏应报告具体问题并建议专项修复；不通过重建 state 绕过。
+- 不因缺少 handoff 记录、认知索引或 Scheduler 而要求额外操作或停止。

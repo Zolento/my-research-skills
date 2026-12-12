@@ -97,12 +97,12 @@ class TestOperationalPolicy(unittest.TestCase):
         self.assertIn("第 4 类是科学正确性，不是流程", section)
 
     def test_old_gate_reasons_are_explicitly_deprecated(self):
-        """v3.0 删除的阻塞理由必须被明确列为历史，而不是继续生效。"""
-        section = between(self.policy, "## 6. 已废弃的阻塞理由", "## 7.")
-        for phrase in ("缺 receipt", "缺 scheduler", "缺 EIG", "缺预注册", "缺证据事务",
-                       "GPU 小时超出某个内部额度", "跑过很多次", "换了服务器或换了卡"):
+        """v3.0 删除的阻塞理由必须被明确列为禁止，而不是继续生效。"""
+        section = between(self.policy, "## 8. 永久废弃机制", "## 9.")
+        for phrase in ("receipt", "Scheduler", "EIG", "预注册", "execution ledger",
+                       "GPU-hours", "重试上限", "配额", "预算"):
             self.assertIn(phrase, section)
-        self.assertIn("不再是", section)
+        self.assertIn("禁止", section)
         self.assertIn("不得", section)
 
     def test_resource_conflict_is_real_and_telemetry_is_only_advice(self):

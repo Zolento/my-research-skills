@@ -1106,11 +1106,12 @@ def step_context_architecture() -> Tuple[bool, str]:
         preset = next((item["preset_id"] for item in registry["presets"]
                        if item["entry"] == entry), None)
         payload = cplan.plan(entry=entry, preset_id=preset, authorization="read_only")
-        if payload.get("status") != "PASS":
-            return False, (f"入口 {entry} 无法规划："
-                           f"{payload.get('problems') or payload.get('blocked_missing')}")
-        if not payload.get("gates_remaining"):
-            return False, f"入口 {entry} 的计划没有声明剩余门禁"
+        if payload.get("status") == "FAIL":
+            return False, (f"入口 {entry} 无法生成读取建议：{payload.get('error')}")
+        if payload.get("can_proceed") is not True:
+            return False, f"入口 {entry} 的文档建议被误当作执行许可（can_proceed != True）"
+        if "gates_remaining" in payload:
+            return False, f"入口 {entry} 的计划仍在产生 gates_remaining 门禁字段"
 
     loaded = cplan.execute(cplan.plan(entry="continue-research",
                                       preset_id="research-loop",
@@ -1122,7 +1123,7 @@ def step_context_architecture() -> Tuple[bool, str]:
 
     return True, (f"SKILL.md {size} bytes ≤ {L0_BUDGET_BYTES}；"
                   f"16 预设依赖声明合法；章节索引一致；子 Agent 契约无越权；"
-                  f"四入口可规划且 loaded/referenced 分离")
+                  f"四入口可生成文档读取建议且 loaded/referenced 分离，无执行门禁")
 
 
 def step_layout_guard() -> Tuple[bool, str]:

@@ -426,7 +426,7 @@ class TestNoFakeSimplification(unittest.TestCase):
                     if "AGENTS.md" in line:      # 讲旧项目遗留，不是现行要求
                         continue
                     self.assertTrue(any(word in line for word in
-                                        ("不", "无", "缺", "没有", "历史", "遗留",
+                                        ("不", "无", "缺", "没有", "历史", "遗留", "废弃", "禁止",
                                          "never", "no ")),
                                     f"{path.name}: {line.strip()[:80]}")
 

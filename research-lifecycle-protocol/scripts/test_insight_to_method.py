@@ -164,8 +164,9 @@ class TestReadiness(unittest.TestCase):
         state, scheduler = base_state(stagnant=False)
         state["hypotheses"] = []                                    # nothing to build from
         step = loop_step(state, scheduler)
-        self.assertIn(step["phase"], ("R3—R6", "R3—R6/R8"), step)
+        self.assertNotEqual(step.get("stage"), "synthesis", step)
         self.assertFalse(step.get("i2m"))
+        self.assertTrue(step["advisory"])
 
     def test_2_a_method_may_rest_on_an_unverified_mechanism(self):
         """Scenario 2: allowed, but never reported as verified."""
@@ -489,7 +490,9 @@ class TestAnchorsAndRuntime(unittest.TestCase):
         step = loop_step(state, scheduler)
         self.assertNotEqual(step.get("stage"), "synthesis")
         self.assertFalse(step.get("i2m"))
-        self.assertEqual(step["dispatched_action"], "REPAIR-C1", step)
+        # v3.0：loop 只给建议；建议的下一步应是修复，而不是方法合成。
+        self.assertEqual(step.get("dispatched_action"), "REPAIR-C1")
+        self.assertTrue(step["advisory"])
         self.assertIsNone(i2m.loop_step(state, scheduler),
                           "I2M 不得顶替修复/失效传播动作")
         propagate = {"action": "PROPAGATE-C1", "type": "propagate_invalidation",

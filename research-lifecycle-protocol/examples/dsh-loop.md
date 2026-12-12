@@ -1,17 +1,14 @@
 <!-- 推荐内容示例：把本文件放到项目的 .dsh/loop.md（需用户授权后再写入项目）。 -->
-继续当前科研项目，不要重新初始化。
+继续当前科研项目，不重新初始化。
 
-每轮按顺序做四件事：
+根据当前科学问题、必要的 Research State、参考研究文档、真实运行进展和实际实验结果，
+选择最有价值的下一步。按需阅读文献、分析理论、设计方法、写代码、验证实验或分析结果。
 
-1. **Research Resume**。读取磁盘上的 canonical `research-state.json`、必要的认知投影、
-   `scheduler.json`，以及已有方法产物（`<route>/methods/*.json`）。已初始化项目**不**执行
-   Legacy Handoff，不重复兼容性审查，也不重新 Bootstrap。
-2. **Artifact Resolution**。确认真实落盘的产物（Sketch、Candidate、Preference、Contract、
-   实验）。只依据文件与 canonical state 判断下一步，不依据上一轮的自我声明。
-3. **Scheduler Decision**。按既有 `EIG ÷ cost`、硬门禁与授权选择下一项合法行动。
-   I2M 只提出候选动作，派遣与执行仍由既有链路决定。
-4. **Scientific Action**。完成本项工作并把产物落盘，然后回答
-   Problem / Insight / Method / Evidence / Next Decision。
+在用户授权范围内直接使用项目原生命令与工具运行。不依赖 RLP Scheduler、预算、审批、
+预注册文件、接管记录、认知投影或其他管理材料。
 
-约束。不把单个方法阶段完成当作整个 Loop 结束。预算、GPU、预注册与人工审批边界不变。
-无法推进时报告真实缺口，不重复生成文档。
+遇到真实错误时修复受影响的部分。不依赖该错误的独立科研活动继续。重要科研发现按需写入
+长期知识。不因单个步骤结束而自动终止整个研究，也不要求每轮必须启动实验。
+
+不自动开展未经用户授权的多 seed。停止条件来自用户要求、研究目标、实际资源与科学判断。
+持续唤醒由外部运行环境负责。RLP 不重新实现后台调度。

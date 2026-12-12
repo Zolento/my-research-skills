@@ -602,7 +602,7 @@ ROUTER_FIXTURES_NAME = "router-fixtures.json"
 PROTOCOLS_DIRNAME = "presets"
 
 #: Sections the shared contract must carry for the protocols to be loadable.
-CONTRACT_SECTIONS: Tuple[str, ...] = ("## 权威与权限", "## 标准执行与回报")
+CONTRACT_SECTIONS: Tuple[str, ...] = ("## 工作方式", "## 标准回报")
 
 #: Which machine signal makes a registry-level trigger observable. Group B/C presets have an
 #: explicit signal in the enforcement table; this map covers the *recommend-only* forms the
@@ -835,11 +835,11 @@ def registry_errors(root: Optional[Path] = None) -> List[Diagnostic]:
             failures.append(Diagnostic(
                 "PR3", protocol, f"协议文件未声明 入口（{preset['entry']}）"))
         # v3.0: protocols no longer echo the registry's execution-scope label, because that
-        # vocabulary described experiment approval. They must still state the execution stance
-        # (no approval needed) and, for read-only scopes, the read-only boundary.
-        if "无需授权" not in text:
+        # vocabulary described experiment approval. They must state the authorization stance:
+        # work happens inside the user's existing authorization, not a new execution permit.
+        if "授权" not in text:
             failures.append(Diagnostic(
-                "PR3", protocol, "协议文件未声明「执行无需授权」的立场"))
+                "PR3", protocol, "协议文件未声明用户授权边界"))
         if scope_privilege(preset["execution_scope"]) == "read_only" and "只读" not in text:
             failures.append(Diagnostic(
                 "PR3", protocol, "只读预设的协议文件未声明只读边界"))
@@ -1565,14 +1565,39 @@ def _signal_reason(signals: Dict[str, Any], signal_id: str) -> str:
 # ---------------------------------------------------------------------------
 
 def project_context(state_path: Path, cognition_dir: Optional[Path] = None) -> Dict[str, Any]:
-    """Everything a preset needs, read once through the existing loaders."""
+    """Everything a preset may need, read through existing loaders.
+
+    Only the canonical state is required. Revisions, insight cards, scheduler telemetry,
+    audits, the cognitive index and the recovery ledger are **optional auxiliary inputs**:
+    each is read defensively so a corrupt or missing auxiliary file cannot stop an
+    unrelated research call. Genuine canonical-state problems still raise.
+    """
     state = cg.load_state(state_path)
     cognition_dir = cognition_dir or cg.cognition_dir_for(state_path)
-    revisions, revision_diagnostics = cg.load_revisions(cognition_dir / cg.REVISIONS_NAME)
-    cards, scheduler, audits = cg.projection_inputs(state, state_path.parent)
-    index, index_diagnostics = cg.full_index(state, revisions, cg.route_of(state_path),
-                                             cards, scheduler, audits)
-    ledger, ledger_diagnostics = load_ledger(ledger_path(cognition_dir))
+    diagnostics: List[Any] = []
+    try:
+        revisions, revision_diagnostics = cg.load_revisions(cognition_dir / cg.REVISIONS_NAME)
+        diagnostics.extend(revision_diagnostics)
+    except (cg.CognitionError, OSError, UnicodeDecodeError) as exc:
+        revisions = []
+        diagnostics.append(Diagnostic("PR12", "cognition", f"修订日志不可用：{exc}"))
+    try:
+        cards, scheduler, audits = cg.projection_inputs(state, state_path.parent)
+    except (cg.CognitionError, OSError, UnicodeDecodeError, ValueError) as exc:
+        cards, scheduler, audits = [], None, {}
+        diagnostics.append(Diagnostic("PR13", "cognition", f"辅助输入不可用：{exc}"))
+    try:
+        index, index_diagnostics = cg.full_index(
+            state, revisions, cg.route_of(state_path), cards, scheduler, audits)
+        diagnostics.extend(index_diagnostics)
+    except (cg.CognitionError, OSError, UnicodeDecodeError, ValueError, KeyError) as exc:
+        index = {}
+        diagnostics.append(Diagnostic("PR14", "cognition", f"认知索引不可用：{exc}"))
+    try:
+        ledger, ledger_diagnostics = load_ledger(ledger_path(cognition_dir))
+        diagnostics.extend(ledger_diagnostics)
+    except (OSError, ValueError):
+        ledger = []
     index_path = cognition_dir / cg.INDEX_NAME
     index_on_disk: Optional[Dict[str, Any]] = None
     if index_path.is_file():
@@ -1581,9 +1606,7 @@ def project_context(state_path: Path, cognition_dir: Optional[Path] = None) -> D
             index_on_disk = parsed if isinstance(parsed, dict) else None
         except (json.JSONDecodeError, UnicodeDecodeError):
             index_on_disk = None
-    # v2.1.0 storage gate: every preset/resume entry resolves the runtime storage
-    # matrix first. A legacy-only project pauses with a machine-readable migration
-    # state instead of running formal research inside the legacy root.
+    # Storage-root ambiguity/invalidity is a real structural problem, not an execution gate.
     try:
         import rlp_paths as _rlp
     except ImportError:                                  # pragma: no cover - shipped module
@@ -1594,7 +1617,6 @@ def project_context(state_path: Path, cognition_dir: Optional[Path] = None) -> D
             _project = _rlp.project_root_from_state(state_path)
         except _rlp.LayoutError:
             _project = None
-        # 写操作要与迁移互斥：锁必须取在项目根，而不是 routes/ 下。
         project_root = _project
         if _project is not None:
             _report = _rlp.runtime_status(_project)
@@ -1608,8 +1630,7 @@ def project_context(state_path: Path, cognition_dir: Optional[Path] = None) -> D
         "state": state, "revisions": revisions, "cards": cards, "scheduler": scheduler,
         "audits": audits, "index": index, "index_on_disk": index_on_disk,
         "index_missing": index_on_disk is None,
-        "diagnostics": list(revision_diagnostics) + list(index_diagnostics)
-        + list(ledger_diagnostics),
+        "diagnostics": diagnostics,
         "records": ledger,
         "canonical_digest": cg.digest_of(state),
     }
@@ -1708,41 +1729,27 @@ def _advisory_step(phase: str, step: str, action: str, *,
 
 def _loop_step(ctx: Dict[str, Any], *,
                strategy_choice: Optional[str] = None) -> Dict[str, Any]:
-    """Suggest the next loop step. **Advisory only** (v3.0).
+    """Suggest the next scientific step. **Advisory only.**
 
-    The old function was an approval machine: it refused to continue while an outcome receipt,
-    a post-update Assurance review, a stopped execution or a planned-validity defect was open.
-    All of that is gone. This function now reports what it sees as ``notes`` and what could be
-    done as ``suggested_next_actions``; it always returns ``status="ok"`` with empty
-    ``blocked``/``hold`` values. A missing receipt, a stale scheduler, an unfinished handoff, a
-    stopped run or a damaged attribution chain can therefore never park the research.
-
-    What is kept: the contract summary, the Scheduler's candidate actions, the optional
-    Insight-to-Method suggestion, the domain attribution/TAG advice (as notes), and the
-    invariant that ``strategy_choice`` may only pick one of the Scheduler's own next actions.
-
-    ``strategy_choice`` is the action the Strategy Decision Adapter recommends from the
-    Scheduler's own next actions (`Skill-RSI` §4.2). The `EIG ÷ cost` order is advice, not a
-    gate, so the choice may differ from ``candidate_actions[0]``; when it does, the step says
-    so instead of pretending the order was unchanged.
+    The Scheduler is not the primary candidate source and is not required. Suggestions come
+    from the current research goal, real results, existing hypotheses and genuine bottlenecks.
+    I2M may contribute a mechanism-to-method suggestion; its diagnostics are kept verbatim but
+    never become an experiment permission. A missing cognitive projection, handoff record or
+    scheduler never blocks this.
     """
     state = ctx["state"]
     notes: List[str] = []
     suggestions: List[str] = []
-    # Entry classification (single implementation: legacy_handoff.resume_decision). A normal
-    # canonical state is Research Resume and costs nothing; an unfinished takeover is reported
-    # as a note and never used to stop the loop.
     resume = None
     state_path = ctx.get("state_path")
     if state_path is not None:
         import legacy_handoff as legacy
-        resume = legacy.resume_decision(Path(str(state_path)))
-        if resume["route"] in (legacy.COLD_HANDOFF_ROUTE, legacy.RECOVER_OR_HOLD_ROUTE):
-            cold = resume["route"] == legacy.COLD_HANDOFF_ROUTE
-            notes.append(
-                "接管尚未完成：建议先执行一次性 Cold Handoff（legacy_handoff.py take），"
-                "再推进科研" if cold else
-                "canonical state 当前不可读：建议先走既有恢复/修复流程，不要重建 state 绕过")
+        try:
+            resume = legacy.resume_decision(Path(str(state_path)))
+        except (OSError, ValueError):
+            resume = None
+        if resume and "Recover/HOLD" in str(resume.get("route", "")):
+            notes.append("canonical state 当前不可读：走既有恢复/修复流程，不要重建 state 绕过")
     contract = state.get("contract") or {}
     contract_summary = {
         "goal": contract.get("goal"),
@@ -1750,20 +1757,17 @@ def _loop_step(ctx: Dict[str, Any], *,
         "target_metric": contract.get("target_metric"),
         "constraints": list(contract.get("constraints") or []),
     }
-    experiments = [item for item in state.get("experiments") or [] if isinstance(item, dict)]
-    if not contract:
-        return _advisory_step(
-            "R0", "Understand", "建议先建立 research contract", notes=notes,
-            suggestions=["python3 scripts/state_check.py <state> --quiet"],
-            resume_decision=resume, contract=contract_summary)
-    if not (state.get("hypotheses") or []):
-        return _advisory_step(
-            "R3—R6", "Discover", "建议生成并筛选候选", notes=notes,
-            suggestions=["python3 scripts/strategy_memory.py recommend --state <state>"],
-            resume_decision=resume, contract=contract_summary)
 
-    terminal = [item for item in experiments
-                if item.get("status") in ("done", "failed")]
+    def base(**kw: Any) -> Dict[str, Any]:
+        kw.setdefault("notes", notes)
+        kw.setdefault("suggestions", suggestions)
+        kw.setdefault("contract", contract_summary)
+        if resume is not None:
+            kw.setdefault("resume_decision", resume)
+        return kw
+
+    experiments = [item for item in state.get("experiments") or [] if isinstance(item, dict)]
+    terminal = [item for item in experiments if item.get("status") in ("done", "failed")]
     missing_outcome = [str(item.get("id")) for item in terminal
                        if not isinstance(item.get("outcome_analysis"), dict)]
     if missing_outcome:
@@ -1782,29 +1786,38 @@ def _loop_step(ctx: Dict[str, Any], *,
         suggestions.append(f"审查 {len(planned)} 个 planned/running 实验的设计与判别力，"
                            "再决定是否执行")
 
-    scheduler = ctx.get("scheduler") or {}
-    scheduler_stale = bool(scheduler) and \
-        scheduler.get("state_version") != state.get("state_version")
-    actions = [] if scheduler_stale else [
-        item for item in scheduler.get("next_actions") or []
-        if isinstance(item, dict) and item.get("action")]
-    if scheduler_stale:
-        notes.append("scheduler telemetry 与 canonical state_version 不一致："
-                     f"{scheduler.get('state_version')!r} vs "
-                     f"{state.get('state_version')!r}；建议按当前 state 重新评估，"
-                     "不要直接沿用旧 next_actions / 监控记录")
-    if ctx.get("index_missing") or (ctx.get("index") or {}).get("state_version") != \
-            state.get("state_version"):
-        suggestions.append("重建认知投影：python3 scripts/cognition.py build --state <state>")
-    # The I2M suggestion is consulted before the scheduler, exactly as before, but it can no
-    # longer stand in for (or be blocked by) a gate: it is one more suggestion.
-    method_step = i2m.loop_step(state, None if scheduler_stale else ctx.get("scheduler"),
-                                gap=ctx.get("anchor_gap"), route_dir=ctx.get("route_dir"))
-    if method_step:
+    # Scheduler is optional advice, never a legal-action set.
+    scheduler = ctx.get("scheduler") if isinstance(ctx.get("scheduler"), dict) else {}
+    actions: List[Dict[str, Any]] = []
+    fresh_scheduler = None
+    if scheduler:
+        stale = scheduler.get("state_version") != state.get("state_version")
+        if stale:
+            notes.append("Scheduler 遥测与当前 state 版本不一致：仅作历史参考，不沿用旧动作")
+        else:
+            fresh_scheduler = scheduler
+            actions = [item for item in scheduler.get("next_actions") or []
+                       if isinstance(item, dict) and item.get("action")]
+            if actions:
+                notes.append("可选策略建议（advisory）："
+                             + "、".join(str(item.get("action")) for item in actions[:3]))
+
+    if not contract:
+        return _advisory_step(
+            "research", "Understand",
+            "建议先明确研究目标、评价条件与数据边界", **base(
+                suggestions=["按需完善 research contract；不要求固定阶段流水线"]))
+
+    # I2M is an optional scientific capability: if method work is indicated, surface it as an
+    # advisory step. Its own blocked/hold stays a *method-transition* diagnostic, never a gate.
+    method_step = None
+    try:
+        method_step = i2m.loop_step(state, fresh_scheduler, gap=ctx.get("anchor_gap"),
+                                    route_dir=ctx.get("route_dir"))
+    except (KeyError, ValueError, TypeError, OSError):
+        method_step = None
+    if method_step and method_step.get("stage"):
         payload = dict(method_step)
-        # I2M 自己的 blocked/hold 是**方法转化**层面的科学诊断（例如设计契约未通过），
-        # 原样保留，不伪装成“通过”。但它不是实验执行许可，也不拦普通实验：
-        # blocks_experiments 明确为 False，loop 状态仍是 ok。
         payload.update({
             "status": LOOP_STEP_STATUS, "advisory": True,
             "notes": list(notes), "suggested_next_actions": list(suggestions),
@@ -1813,71 +1826,48 @@ def _loop_step(ctx: Dict[str, Any], *,
             "hold_reason": method_step.get("hold_reason"),
             "diagnostic_scope": "method_transition",
             "blocks_experiments": False,
-            "resume_decision": resume, "contract": contract_summary,
-            "candidate_actions": actions, "dispatched_action": None,
-            # 旧调用方会读 `dispatched`；I2M 步骤从不派遣动作，如实为 False。
+            "contract": contract_summary,
+            "candidate_actions": actions,
+            "dispatched_action": None,
             "dispatched": False,
         })
+        if resume is not None:
+            payload["resume_decision"] = resume
         return payload
 
+    if missing_outcome:
+        return _advisory_step("research", "Analyse",
+                              "建议先分析已完成实验的真实结果", **base(
+                                  candidate_actions=actions))
+    if stopped:
+        return _advisory_step("research", "Recover",
+                              "建议明确中止实验的恢复或记为 incomplete execution", **base(
+                                  candidate_actions=actions))
+    if planned:
+        return _advisory_step("research", "Review",
+                              f"建议审查 {len(planned)} 个 planned/running 实验的设计与判别力",
+                              **base(candidate_actions=actions))
+    if not (state.get("hypotheses") or []):
+        return _advisory_step("research", "Discover",
+                              "建议根据当前科学问题提出并筛选候选假设", **base(
+                                  candidate_actions=actions))
+    if strategy_choice and any(item.get("action") == strategy_choice for item in actions):
+        return _advisory_step("research", "Choose",
+                              f"可选策略建议：{strategy_choice}（仅参考）", **base(
+                                  candidate_actions=actions, dispatched_action=strategy_choice,
+                                  strategy_overrode_scheduler=strategy_choice != (
+                                      actions[0].get("action") if actions else None)))
     if actions:
-        scheduler_first = actions[0].get("action")
-        # A diagnosis that cannot name the decision it would change may not keep re-occupying
-        # the queue ahead of ready method work. This is the same-tier reordering the Strategy
-        # Decision Adapter already performs; it is advice, not a gate.
-        impact = i2m.diagnosis_decision_impact(state, actions[0])
-        if impact:
-            override = i2m.loop_step(state, ctx.get("scheduler"), gap=ctx.get("anchor_gap"),
-                                     route_dir=ctx.get("route_dir"))
-            if override and override.get("stage") == "synthesis":
-                payload = dict(override)
-                payload.update({
-                    "status": LOOP_STEP_STATUS, "advisory": True,
-                    "notes": list(notes), "suggested_next_actions": list(suggestions),
-                    "blocked": bool(override.get("blocked")),
-                    "hold": bool(override.get("hold")),
-                    "hold_reason": override.get("hold_reason"),
-                    "diagnostic_scope": "method_transition",
-                    "blocks_experiments": False,
-                    "resume_decision": resume, "contract": contract_summary,
-                    "candidate_actions": actions, "dispatched_action": None,
-                    "preempted_diagnosis": scheduler_first,
-                    "preempt_reason": impact[0].message,
-                })
-                return payload
-        # v3.0：结构化归因审查与 TAG 的流程部分已删除。这里只保留一句提示，
-        # 不调用任何守卫、不产生 hold，也不影响是否派遣。
-        notes.append("若该动作要归因，请先确认不是平凡解释（TAG 的科学判据仍在领域检查里）")
-        dispatched = scheduler_first
-        overrode = False
-        if strategy_choice and any(item.get("action") == strategy_choice for item in actions):
-            dispatched = strategy_choice
-            overrode = dispatched != scheduler_first
         return _advisory_step(
-            "R3—R6/R8", "Discover",
-            f"建议的下一项动作（来自 Scheduler）：{dispatched}",
-            notes=notes, suggestions=suggestions, resume_decision=resume,
-            contract=contract_summary, candidate_actions=actions,
-            dispatched_action=dispatched,
-            scheduler_first_action=scheduler_first,
-            strategy_overrode_scheduler=overrode,
-            next_actions=[item.get("action") for item in actions[:5]])
-
-    if scheduler_stale:
-        return _advisory_step(
-            "R11+", "Consolidate",
-            "建议按当前 canonical state 重新评估下一步（旧 scheduler 动作不可直接沿用）",
-            notes=notes, suggestions=suggestions or ["python3 scripts/cognition.py build --state <state>"],
-            resume_decision=resume, contract=contract_summary,
-            candidate_actions=[], stale_scheduler={
-                "state_version": scheduler.get("state_version"),
-                "canonical_state_version": state.get("state_version")})
+            "research", "Choose",
+            f"可选下一步（Scheduler 建议，仅参考）：{actions[0].get('action')}",
+            **base(candidate_actions=actions, dispatched_action=actions[0].get("action"),
+                   next_actions=[item.get("action") for item in actions[:5]]))
     return _advisory_step(
-        "R11+", "Consolidate",
-        "当前没有新的状态、待分析结果或 Scheduler 动作：建议综合现有信息后由研究者决定下一步",
-        notes=notes,
-        suggestions=suggestions or ["python3 scripts/cognition.py brief --state <state>"],
-        resume_decision=resume, contract=contract_summary, candidate_actions=[])
+        "research", "Choose",
+        "建议根据当前科学问题、真实结果与实际瓶颈选择下一步",
+        **base(suggestions=suggestions or ["按需调用所需科研能力；不要求固定阶段或调度记录"],
+               candidate_actions=[]))
 
 
 def _atomic_write_json(path: Path, value: Any) -> None:
@@ -2027,199 +2017,157 @@ def strategy_dispatch(ctx: Dict[str, Any]) -> Dict[str, Any]:
 
 def _handle_research_loop(ctx: Dict[str, Any], apply: bool) -> Dict[str, Any]:
     preset = presets_by_id()["research-loop"]
-    # v3.0: no operational reconcile, no outcome transaction and no execution authorization
-    # run here. The list below is a scientific work list, and `_loop_step` is advisory.
-    dispatch = strategy_dispatch(ctx)
-    step = _loop_step(ctx, strategy_choice=dispatch.get("action") if dispatch["applied"] else None)
-    # The next round consumes what the previous round decided: the adapter records its choice
-    # in the scheduler telemetry, and the loop prefers that action while it is still legal.
-    recorded = sm.latest_strategy_decision(ctx["scheduler"])
-    guidance = None
-    if isinstance(recorded, dict):
-        dispatch_previous = recorded.get("dispatch") or {}
-        guidance = {
-            "dispatch": dispatch_previous,
-            "discovery_operator": recorded.get("discovery_operator"),
-            "adopted": recorded.get("adopted"),
-            "decision_changed": recorded.get("decision_changed"),
-            "reason_if_not": recorded.get("reason_if_not"),
-            "state_version": recorded.get("state_version"),
-            "stale": recorded.get("state_version") != ctx["state"].get("state_version"),
-        }
-    switch = pc.diagnosis_switch(ctx["state"], (ctx["index"].get("competitions") or []),
-                                 ctx["scheduler"], ctx["index"].get("mechanisms"))
-    loop = ["Recall", "Understand", "Discover", "Predict", "Intervene", "Verify",
-            "Revise", "Consolidate", "Loop"]
-    # v3.0：一轮就是一次真实科研推进。预测、证据认证、认知投影都是**按需**工具，
-    # 不是每周目的固定关卡；步骤缺省为「可以不做」。
-    steps = [
-        {"step": "Read", "required": True,
-         "command": "python3 scripts/cognition.py recall --state <state>（可选：只读当前问题与必要历史）"},
-        {"step": "Choose", "required": True,
-         "command": "按科学判断选下一步；不依赖调度器排序或候选动作集合"},
-        {"step": "Design", "required": True,
-         "command": "设计方法/实验；需要事前预测时用 prediction_compare.py freeze"},
-        {"step": "Check", "required": True,
-         "command": "python3 scripts/state_check.py <state> --quiet（基本复核；已验证实现可跳过）"},
-        {"step": "Run", "required": True,
-         "command": "直接执行：项目原生命令；需要编号时 python3 scripts/experiment_run.py run <XID>"},
-        {"step": "Analyse", "required": True,
-         "command": "读日志与指标，写回重要科研认识；需要时 state_check.py 复核结构"},
-        {"step": "Next", "required": False,
-         "command": "需要认知投影时 python3 scripts/cognition.py build --state <state>"},
-    ]
-    # `_loop_step` is advisory by construction; a normal run is OK. Only a failed write of the
-    # control plane (or a tampered policy store) is reported as a diagnosable HOLD.
-    status = "OK"
-    write_failure = None
-    if dispatch.get("tampered"):
-        # A tampered policy store stops policy consumption; it is not a "no policy" state.
-        status = "HOLD"
-        write_failure = "policy_store_tampered"
-    next_action = step["action"]
-    if guidance and not guidance["stale"] and guidance["dispatch"].get("action"):
-        next_action = (f"{step['action']}；上一轮策略决策："
-                       f"{guidance['dispatch'].get('action')}"
-                       f"（算子 {guidance.get('discovery_operator')}）")
+    scheduler = ctx.get("scheduler") if isinstance(ctx.get("scheduler"), dict) else {}
+    # Strategy is OPTIONAL. It is consulted only when a scoped policy already exists or the
+    # scheduler carries recorded strategy advice. A plain research project with no policy
+    # store, decision trajectory or scheduler runs the lightweight path below.
+    policy = {"candidate": None, "advice": None, "records": [], "tampered": False,
+              "diagnostics": [], "level": None, "approved": None, "approver": None}
+    has_policy_file = False
+    try:
+        import policy_evolution as _pe
+        has_policy_file = _pe.candidates_path(ctx["state_path"]).is_file()
+    except (ImportError, OSError, KeyError):
+        has_policy_file = False
+    has_strategy = has_policy_file or bool(scheduler.get("strategy_decisions"))
+    dispatch: Dict[str, Any] = {"applied": False, "action": None, "policy_id": None,
+                                "level": None, "tampered": False, "diagnostics": [],
+                                "source": "no_strategy", "unmet": [], "state": None,
+                                "decision": None, "advice": None}
+    if has_strategy:
+        policy = scoped_policy_state(ctx)
+        try:
+            dispatch = strategy_dispatch(ctx)
+        except (KeyError, ValueError, TypeError, OSError) as exc:
+            dispatch = dict(dispatch, source="strategy_unavailable",
+                            diagnostics=[f"{type(exc).__name__}: {exc}"])
+    step = _loop_step(ctx, strategy_choice=dispatch.get("action")
+                      if dispatch.get("applied") else None)
 
-    writes: List[str] = []
-    strategy_changed_dispatch = bool(step.get("strategy_overrode_scheduler"))
-    # A policy delta exists only when a policy actually changed the dispatched action. Reporting
-    # "an L2 policy was consumed" while nothing was dispatched (or while the decision came from
-    # strategy memory rather than a scoped policy) is a false Delta.
+    notes: List[str] = list(step.get("notes") or [])
+    if policy.get("tampered"):
+        notes.append("策略存储损坏：本次不消费策略，也不阻塞科研")
+    if dispatch.get("source") == "policy_store_tampered":
+        notes.append("策略存储不可信：跳过策略消费；可用真实科研事实继续")
+
+    guidance = None
+    if isinstance(scheduler, dict):
+        try:
+            recorded = sm.latest_strategy_decision(scheduler)
+        except (KeyError, ValueError, TypeError):
+            recorded = None
+        if isinstance(recorded, dict):
+            guidance = {
+                "dispatch": recorded.get("dispatch") or {},
+                "discovery_operator": recorded.get("discovery_operator"),
+                "adopted": recorded.get("adopted"),
+                "decision_changed": recorded.get("decision_changed"),
+                "reason_if_not": recorded.get("reason_if_not"),
+                "state_version": recorded.get("state_version"),
+                "stale": recorded.get("state_version") != ctx["state"].get("state_version"),
+                "advisory": True,
+            }
+
+    strategy_changed = bool(dispatch.get("applied") and step.get("dispatched_action")
+                            and step.get("strategy_overrode_scheduler"))
     policy_delta: Dict[str, Any] = {"status": "none", "level": None, "policy_id": None,
                                     "scope": None}
-    if dispatch["applied"] and strategy_changed_dispatch and step.get("dispatched_action") \
-            and dispatch.get("policy_id"):
-        # A dispatch that came from the recorded strategy telemetry has no policy behind it;
-        # reporting an L2 policy delta there would be a policy claim without a policy.
+    if dispatch.get("applied") and step.get("dispatched_action") and dispatch.get("policy_id"):
         policy_delta = {"status": "applied", "level": dispatch.get("level") or "L2",
                         "policy_id": dispatch.get("policy_id"),
                         "scope": (dispatch.get("advice") or {}).get("scope")}
-    if apply and dispatch["applied"] and step.get("dispatched_action"):
+    writes: List[str] = []
+    # Decision trajectory and scheduler telemetry are written only for an explicitly applied
+    # strategy decision, and a write failure is reported as a local limitation, never a HOLD.
+    if apply and dispatch.get("applied") and step.get("dispatched_action"):
         import decision_trajectory as dt
         state = ctx["state"]
         trajectory = ctx["route_dir"] / dt.TRAJECTORY_NAME
         try:
             context = dt.record_context(state, state_path=ctx["state_path"],
-                                        scheduler=ctx["scheduler"])
+                                        scheduler=scheduler)
             record = dt.build_decision_record(
                 state, route=_route_name(ctx["state_path"]), project=ctx["route_dir"].name,
                 context=context,
                 candidates=[{"action": item.get("action"), "type": item.get("type"),
                              "target": item.get("target"), "eig": item.get("eig"),
                              "cost": item.get("cost")}
-                            for item in (ctx["scheduler"] or {}).get("next_actions") or []
+                            for item in scheduler.get("next_actions") or []
                             if isinstance(item, dict)],
                 chosen=step["dispatched_action"],
-                # 不虚构优先级：调度器给了就照抄，没给就留空。轨迹是后续策略学习的输入，
-                # 编一个「高信息增益」标签会让学习到错误的因果。
-                scheduler_priority=_scheduler_priority(ctx["scheduler"],
-                                                       step["dispatched_action"]),
+                scheduler_priority=_scheduler_priority(scheduler, step["dispatched_action"]),
                 policy_version=dispatch.get("policy_id") or "strategy-memory",
-                policy_changed_order=strategy_changed_dispatch,
+                policy_changed_order=strategy_changed,
                 dispatch_status="dispatched")
             outcome = dt.append_record(trajectory, record, state=state,
                                        route=cg.route_of(ctx["state_path"]))
             if outcome["status"] == "APPENDED":
                 writes.append(dt.TRAJECTORY_NAME)
-            elif outcome["status"] == "DUPLICATE":
-                # Nothing new was written; claiming a write would be a false write report.
-                pass
-            else:
-                # An INVALID trajectory write is a real failure, not a silent no-op.
-                write_failure = "decision_trajectory_rejected"
-        except (dt.TrajectoryError, OSError) as exc:
-            # A damaged trajectory store must produce a diagnosable HOLD, not a traceback.
-            write_failure = f"decision_trajectory_unreadable: {type(exc).__name__}"
-        if write_failure is None and ctx["scheduler"] and dispatch.get("decision"):
+            elif outcome["status"] not in ("DUPLICATE",):
+                notes.append("决策轨迹写入被拒；不影响科研")
+        except (dt.TrajectoryError, OSError, ValueError) as exc:
+            notes.append(f"决策轨迹不可用：{type(exc).__name__}（不影响科研）")
+        if scheduler and dispatch.get("decision"):
             try:
                 updated = sm.record_strategy_decision(
-                    ctx["scheduler"], dispatch["decision"],
+                    scheduler, dispatch["decision"],
                     dispatch_result=f"dispatched {step['dispatched_action']}")
                 _atomic_write_json(ctx["route_dir"] / cg.SCHEDULER_NAME, updated)
                 writes.append(cg.SCHEDULER_NAME)
-            except OSError as exc:
-                write_failure = f"scheduler_telemetry_unwritable: {type(exc).__name__}"
-    if write_failure is None and apply and (step.get("tag") or {}).get("tag_class") \
-            not in (None, "VALIDITY_BLOCKER"):
-        # TAG enforcement transaction — separate from the dispatch transaction above
-        # (a preempted step has no dispatched_action, and must never borrow one).
-        # Persists that the repeated diagnosis was withheld; control-plane only
-        # (<route>/domain/). Idempotent: the same logical preemption (same state,
-        # action, fingerprint, verdict) maps to one event_id, so a retried apply
-        # returns DUPLICATE instead of appending a second copy.
-        try:
-            import domain_guard as tag_guard
-            tag = step["tag"]
-            event = {k: v for k, v in tag.items() if k != "transition_menu"}
-            event["event_kind"] = "loop_preempted"
-            event["preempted_action"] = tag.get("preempted_action")
-            event["route"] = cg.route_of(ctx["state_path"])
-            event["state_version"] = ctx["state"].get("state_version")
-            event["state_digest"] = cg.digest_of(ctx["state"])
-            key = {k: event.get(k) for k in
-                   ("route", "state_version", "state_digest", "preempted_action",
-                    "fingerprint", "tag_class", "event_kind")}
-            record, status = tag_guard.append_event_once(ctx["route_dir"], event,
-                                                         idempotency_key=key)
-            rel = str(tag_guard.events_path(ctx["route_dir"])
-                      .relative_to(ctx["route_dir"]))
-            if status == "APPENDED" and rel not in writes:
-                writes.append(rel)
-        except tag_guard.ChainDamaged as exc:
-            # A chain that went bad between the step decision and the writeback is
-            # a diagnosable failure, never a silent skip.
-            write_failure = f"tag_event_chain_damaged: {exc}"
-        except OSError as exc:
-            write_failure = f"tag_event_unwritable: {type(exc).__name__}: {exc}"
-    if write_failure:
-        status = "HOLD"
-        policy_delta = {"status": "none", "level": None, "policy_id": None, "scope": None}
+            except (OSError, ValueError) as exc:
+                notes.append(f"调度遥测不可写：{type(exc).__name__}（不影响科研）")
 
-    return _result(preset, status, observed={"loop": loop, "current": step,
-                                             "switch_action": switch.get("action"),
-                                             "strategy_guidance": guidance,
-                                             "advisory": step.get("advisory", True),
-                                             "notes": step.get("notes") or [],
-                                             "suggested_next_actions":
-                                                 step.get("suggested_next_actions") or [],
-                                             "scoped_policy": {
-                                                 "policy_id": dispatch.get("policy_id"),
-                                                 "applied": dispatch.get("applied"),
-                                                 "conditions_ok": dispatch.get("conditions_ok"),
-                                                 "unmet_conditions": dispatch.get("unmet"),
-                                                 "level": dispatch.get("level"),
-                                                 "policy_approved": dispatch.get("policy_approved"),
-                                                 "approver": dispatch.get("approver"),
-                                                 "source": dispatch.get("source"),
-                                                 "tampered": dispatch.get("tampered"),
-                                                 "diagnostics": dispatch.get("diagnostics"),
-                                                 "write_failure": write_failure,
-                                                 "dispatched_action": step.get("dispatched_action"),
-                                                 "strategy_overrode_scheduler":
-                                                     strategy_changed_dispatch},
-                                             "tag": step.get("tag")},
-                   decision={"next_action": next_action,
-                             "consumes_previous_decision": bool(guidance and not guidance["stale"]),
-                             "step": step["step"],
-                             "advisory": True,
-                             "dispatched_action": step.get("dispatched_action"),
-                             "strategy_changed_dispatch": strategy_changed_dispatch,
-                             "scientific_delta": "none",
-                             "decision_delta": ("decision" if strategy_changed_dispatch
-                                                or switch.get("action") != "CONTINUE_ATTRIBUTION"
-                                                else "none"),
-                             "policy_delta": policy_delta,
-                             "notes": step.get("notes") or [],
-                             "suggested_next_actions":
-                                 step.get("suggested_next_actions") or [],
-                             "stop_reason": write_failure},
-                   steps=steps, writes=writes,
-                   changed_decision=switch.get("action") != "CONTINUE_ATTRIBUTION"
-                   or strategy_changed_dispatch,
-                   next_action=next_action,
-                   hold_reason=write_failure)
+    next_action = step["action"]
+    if guidance and not guidance["stale"] and guidance["dispatch"].get("action"):
+        next_action = (f"{step['action']}；上一轮策略建议（advisory）："
+                       f"{guidance['dispatch'].get('action')}"
+                       f"（算子 {guidance.get('discovery_operator')}）")
+    return _result(
+        preset, "OK",
+        observed={"loop": ["Recall", "Understand", "Discover", "Predict", "Intervene",
+                           "Verify", "Revise", "Consolidate", "Loop"],
+                  "current": step,
+                  "switch_action": None,
+                  "strategy_guidance": guidance,
+                  "advisory": True,
+                  "notes": notes,
+                  "suggested_next_actions": step.get("suggested_next_actions") or [],
+                  "scoped_policy": {
+                      "policy_id": dispatch.get("policy_id"),
+                      "applied": bool(dispatch.get("applied")),
+                      "conditions_ok": dispatch.get("conditions_ok"),
+                      "unmet_conditions": dispatch.get("unmet") or [],
+                      "level": dispatch.get("level"),
+                      "policy_approved": policy.get("approved"),
+                      "approver": policy.get("approver"),
+                      "source": dispatch.get("source"),
+                      "tampered": bool(policy.get("tampered")),
+                      "diagnostics": dispatch.get("diagnostics") or [],
+                      "dispatched_action": step.get("dispatched_action"),
+                      "strategy_overrode_scheduler": strategy_changed},
+                  "tag": ({"transition_menu": _mms_menu(ctx["state"], ctx)}
+                          if (ctx.get("index") or {}).get("mechanisms") else None)},
+        decision={"next_action": next_action,
+                  "consumes_previous_decision": bool(guidance and not guidance["stale"]),
+                  "step": step["step"],
+                  "advisory": True,
+                  "dispatched_action": step.get("dispatched_action"),
+                  "strategy_changed_dispatch": strategy_changed,
+                  "scientific_delta": "none",
+                  "decision_delta": "decision" if strategy_changed else "none",
+                  "policy_delta": policy_delta,
+                  "notes": notes,
+                  "suggested_next_actions": step.get("suggested_next_actions") or [],
+                  "stop_reason": None},
+        steps=[{"step": "Read", "required": False, "command": "按需读取当前问题与相关历史"},
+               {"step": "Choose", "required": False, "command": "按科学判断选下一步"},
+               {"step": "Design", "required": False, "command": "按需设计方法/实验"},
+               {"step": "Check", "required": False, "command": "按实际风险验证"},
+               {"step": "Run", "required": False, "command": "需要实验时用项目原生命令"},
+               {"step": "Analyse", "required": False, "command": "读日志与指标，按需写回"},
+               {"step": "Next", "required": False, "command": "需要认知投影时按需生成"}],
+        writes=writes, changed_decision=strategy_changed,
+        next_action=next_action, hold_reason=None)
 
 
 REPRESENTATION_AXES: Tuple[str, ...] = ("object", "variable", "assumption", "objective",
@@ -2333,46 +2281,44 @@ def _handle_paradigm_escape(ctx: Dict[str, Any], apply: bool) -> Dict[str, Any]:
 def _handle_research_recovery(ctx: Dict[str, Any], apply: bool) -> Dict[str, Any]:
     preset = presets_by_id()["research-recovery"]
     import legacy_handoff as lh
-    detect = lh.detect(ctx["state_path"])
-    audit = lh.compatibility_audit(ctx["state_path"], None)
+    # Read-only recovery: current goal, state facts and real run records. Compatibility tools
+    # and cognition rebuild are on-demand; a normal project needs neither.
+    try:
+        detect = lh.detect(ctx["state_path"])
+    except (OSError, ValueError, TypeError):
+        detect = {"bootstrap_forbidden": True}
     constraints = cg.failure_constraints(ctx["state"])
     obligations = cg.open_obligations(ctx["state"])
     in_flight = [{"id": item.get("id"), "status": item.get("status"),
                   "stage": item.get("stage")}
                  for item in ctx["state"].get("experiments") or []
                  if isinstance(item, dict) and item.get("status") in ("planned", "running")]
-    blockers = [{"rule": finding.rule, "path": finding.path, "severity": finding.severity}
-                for finding in audit["findings"] if finding.severity == lh.BLOCKING]
-    writes: List[str] = []
-    rebuilt = False
-    if apply and not blockers:
-        before = ctx["canonical_digest"]
-        cg.op_build(ctx["state_path"], ctx["cognition_dir"])
-        rebuilt = cg.digest_of(cg.load_state(ctx["state_path"])) == before
-        writes.append("cognition/index.json")
-        writes.append("cognition/context-brief.md")
     steps = [
-        {"step": "1 磁盘重载", "command": f"python3 scripts/legacy_handoff.py detect --state {ctx['state_path']}"},
-        {"step": "2 只读兼容性审计", "command": f"python3 scripts/legacy_handoff.py audit --state {ctx['state_path']}"},
-        {"step": "3 重建认知投影", "command": f"python3 scripts/cognition.py build --state {ctx['state_path']}"},
-        {"step": "4 恢复理解", "command": f"python3 scripts/cognition.py brief --state {ctx['state_path']}"},
-        {"step": "5 复用失败约束", "command": f"python3 scripts/cognition.py recall --state {ctx['state_path']}"},
+        {"step": "1 读取状态", "required": False,
+         "command": "直接读 canonical research-state.json"},
+        {"step": "2 兼容性检查", "required": False,
+         "command": "仅在真实结构问题时 legacy_handoff.py audit"},
+        {"step": "3 认知投影", "required": False,
+         "command": "仅在需要时 cognition.py build"},
+        {"step": "4 恢复摘要", "required": False,
+         "command": "按需 cognition.py brief / recall"},
     ]
-    status = "BLOCKED" if blockers else "OK"
-    return _result(preset, status,
-                   observed={"bootstrap_forbidden": detect.get("bootstrap_forbidden"),
-                             "recovered": {"mechanisms": ctx["index"].get("counts", {}).get("mechanisms"),
-                                           "competitions": ctx["index"].get("counts", {}).get("competitions"),
-                                           "anomalies": ctx["index"].get("counts", {}).get("anomalies")},
+    return _result(preset, "OK",
+                   observed={"bootstrap_forbidden": detect.get("bootstrap_forbidden", True),
+                             "recovered": {
+                                 "mechanisms": (ctx["index"].get("counts") or {}).get("mechanisms"),
+                                 "competitions": (ctx["index"].get("counts") or {}).get("competitions"),
+                                 "anomalies": (ctx["index"].get("counts") or {}).get("anomalies")},
                              "forbidden_repeats": constraints,
                              "open_obligations": obligations,
-                             "in_flight": in_flight, "blockers": blockers,
-                             "rebuilt": rebuilt,
-                             "canonical_untouched": rebuilt or not apply},
-                   decision={"next_action": _loop_step(ctx)["action"]},
-                   steps=steps, writes=writes,
+                             "in_flight": in_flight, "blockers": [],
+                             "rebuilt": False,
+                             "canonical_untouched": True},
+                   decision={"next_action": _loop_step(ctx)["action"],
+                             "advisory": True, "notes": ["只读恢复；未启动实验"]},
+                   steps=steps, writes=[],
                    changed_decision=None, next_action=_loop_step(ctx)["action"],
-                   hold_reason="awaiting_human_decision" if blockers else None)
+                   hold_reason=None)
 
 
 def _handle_scientific_replanning(ctx: Dict[str, Any], apply: bool) -> Dict[str, Any]:
@@ -2979,6 +2925,9 @@ HANDLERS: Dict[str, Callable[[Dict[str, Any], bool], Dict[str, Any]]] = {
     "discovery-replay": _handle_discovery_replay,
 }
 
+#: 只有显式进行策略/Skill-RSI 评价时才冻结源码。普通科研调用不产生源码完整性事件。
+SOURCE_FREEZE_PRESETS: frozenset = frozenset({"strategy-evolution"})
+
 
 def inspect(preset_id: str, root: Optional[Path] = None) -> Dict[str, Any]:
     """The full machine-readable contract of one preset."""
@@ -3114,45 +3063,46 @@ def run_preset(
                  "decision": {}, "steps": [], "writes": [], "changed_decision": None,
                  "next_action": None, "hold_reason": "project_context_unreadable"},
                 [Diagnostic("PR10", "context", f"无法读取项目上下文：{exc}")], EXIT_ENV)
-    # Skill-RSI source freeze: the before/after digest check runs on EVERY preset execution,
-    # including read-only diagnosis (Skill-RSI §9 asks for the loaded source digest at the
-    # start of a research run). The audit EVENT is written only when the caller authorised
-    # action (`apply`), because a read-only request must not itself write.
-    import source_freeze as sf
-    freeze = sf.SourceFreeze(route_dir=None, context=f"preset:{preset_id}")
-    freeze.__enter__()
+    # Skill-RSI source freeze is OPTIONAL: only an explicit strategy/Skill-RSI evaluation
+    # needs a source digest. Ordinary research calls do not run, record or prove source
+    # integrity. Real source changes are found with normal Git and software tests.
+    freeze = None
+    integrity: Dict[str, Any] = {"status": "SKIPPED"}
+    if preset_id in SOURCE_FREEZE_PRESETS:
+        import source_freeze as sf
+        freeze = sf.SourceFreeze(route_dir=None, context=f"preset:{preset_id}")
+        freeze.__enter__()
+
     handler_error: Optional[str] = None
-    # Cooperative maintenance lock (v2.1.1): while a migration/rollback holds the
-    # exclusive lock, RLP write entries refuse to touch the control plane. External
-    # writers do not take this lock — the migration tool says so explicitly.
+    # Cooperative maintenance lock only protects a call that may write. A read-only request
+    # never takes (and is never blocked by) the project maintenance lock.
+    maintenance = None
+    if apply:
+        try:
+            import rlp_paths as _rlp
+            maintenance = _rlp.maintenance_guard(
+                context.get("project_root")
+                or Path(context["route_dir"]).resolve().parent.parent)
+            maintenance.__enter__()
+        except ImportError:                              # pragma: no cover - shipped
+            maintenance = None
+        except _rlp.MaintenanceInProgress as exc:
+            if freeze is not None:
+                freeze.__exit__(None, None, None)
+            return ({"_schema": SCHEMA_ROUTER, "preset_id": preset_id, "status": "HOLD",
+                     "protocol": preset["protocol"], "entry": preset["entry"],
+                     "execution_scope": preset["execution_scope"],
+                     "reused": list(preset["reuses"]),
+                     "observed": {"maintenance": _rlp.maintenance_status(
+                         Path(context["route_dir"]).resolve().parent)},
+                     "decision": {}, "steps": [], "writes": [], "changed_decision": None,
+                     "next_action": None, "hold_reason": "maintenance_in_progress"},
+                    [Diagnostic("PR11", "maintenance", str(exc))], EXIT_ENV)
     try:
-        import rlp_paths as _rlp
-        maintenance = _rlp.maintenance_guard(context.get("project_root")
-                                              or Path(context["route_dir"]).resolve().parent.parent)
-        maintenance.__enter__()
-    except ImportError:                                  # pragma: no cover - shipped
-        maintenance = None
-    except _rlp.MaintenanceInProgress as exc:
-        freeze.__exit__(None, None, None)
-        return ({"_schema": SCHEMA_ROUTER, "preset_id": preset_id, "status": "HOLD",
-                 "protocol": preset["protocol"], "entry": preset["entry"],
-                 "execution_scope": preset["execution_scope"],
-                 "reused": list(preset["reuses"]),
-                 "observed": {"maintenance": _rlp.maintenance_status(
-                     Path(context["route_dir"]).resolve().parent)},
-                 "decision": {}, "steps": [], "writes": [], "changed_decision": None,
-                 "next_action": None, "hold_reason": "maintenance_in_progress"},
-                [Diagnostic("PR11", "maintenance", str(exc))], EXIT_ENV)
-    planned = context_gate(preset, context)
-    try:
-        # The context plan is advisory: missing material is reported in `context_plan`, but the
-        # handler always runs. No document can veto a scientific step any more.
+        # No automatic context planner, no source freeze chain, no forced maintenance.
         payload = handler(context, apply)
-        payload["context_plan"] = summarise_plan(planned)
+        payload["context_plan"] = {"status": "SKIPPED"}
     except (cg.CognitionError, OSError) as exc:
-        # A handler that cannot do its job must produce a diagnosable HOLD, not a traceback
-        # out of the router. Genuinely unrecoverable errors (MemoryError, KeyboardInterrupt)
-        # still propagate.
         handler_error = f"{type(exc).__name__}: {exc}"
         payload = {"_schema": SCHEMA_ROUTER, "preset_id": preset_id, "status": "HOLD",
                    "protocol": preset["protocol"],
@@ -3163,60 +3113,42 @@ def run_preset(
     finally:
         if maintenance is not None:
             maintenance.__exit__(None, None, None)
-        freeze.__exit__(None, None, None)
-    integrity: Dict[str, Any] = dict(freeze.result or {})
-    payload["source_integrity"] = integrity
-    violated = integrity.get("status") != "PASS"
-    # The audit event is written only when `apply` was passed AND (the handler declared at
-    # least one write OR the source boundary was violated). Without `apply` a read-only
-    # request stays completely write-free, even if something looked like a violation — the
-    # caller still sees the VIOLATION in source_integrity and gets a HOLD.
-    if apply and (violated or payload.get("writes")):
-        try:
-            if violated:
-                hold = sf.hold_on_violation(context["route_dir"], integrity,
-                                            context=f"preset:{preset_id}")
-                event = hold.get("event")
-            else:
+        if freeze is not None:
+            freeze.__exit__(None, None, None)
+
+    if freeze is not None:
+        integrity = dict(freeze.result or {})
+        payload["source_integrity"] = integrity
+        violated = integrity.get("status") not in (None, "PASS", "SKIPPED")
+        if apply and integrity.get("status") == "PASS" and payload.get("writes"):
+            try:
+                import source_freeze as sf
                 event = sf.record_integrity_event(context["route_dir"], {
                     "action": "VERIFY_PASS", "status": "PASS",
-                    "context": f"preset:{preset_id}", "checked": integrity.get("checked"),
-                })
-        except OSError as exc:
-            # An unwritable route means the control plane cannot be trusted for this run.
-            event = None
-            integrity["event_error"] = f"{type(exc).__name__}: {exc}"
+                    "context": f"preset:{preset_id}", "checked": integrity.get("checked")})
+                payload.setdefault("writes", []).append(sf.INTEGRITY_NAME)
+                integrity["event"] = str(event)
+            except OSError as exc:
+                integrity["event_error"] = f"{type(exc).__name__}: {exc}"
+        if violated:
             payload["status"] = "HOLD"
-            payload["hold_reason"] = "control_plane_unwritable"
-        if event:
-            # Declare the audit write; an undeclared write is a contract violation even when
-            # the file is legitimate telemetry.
-            payload.setdefault("writes", []).append(sf.INTEGRITY_NAME)
-            integrity["event"] = str(event)
-    if violated:
-        payload["status"] = "HOLD"
-        payload["hold_reason"] = "skill_source_modified"
+            payload["hold_reason"] = "skill_source_modified"
+
     payload["canonical_digest_before"] = context["canonical_digest"]
-    payload["canonical_digest_after"] = cg.digest_of(cg.load_state(state_path))
+    try:
+        payload["canonical_digest_after"] = cg.digest_of(cg.load_state(state_path))
+    except (cg.CognitionError, OSError, UnicodeDecodeError):
+        payload["canonical_digest_after"] = None
     payload["canonical_untouched"] = (payload["canonical_digest_before"]
                                       == payload["canonical_digest_after"])
     payload["apply"] = apply
     hard = [item for item in context["diagnostics"] if not cg.is_warning(item.rule)]
-    missing_context = (payload.get("context_plan") or {}).get("blocked_missing") or []
-    if missing_context:
-        # Advisory only: the handler already ran, and the diagnostic records what the plan
-        # could not load. It never turns into a hold or a non-zero exit by itself.
-        hard.append(Diagnostic(
-            "PR12", "context",
-            "上下文计划缺少材料（advisory，未阻断）：" + "、".join(
-                str(item.get("path")) for item in missing_context[:5])))
     if handler_error is not None:
         hard.append(Diagnostic("PR10", "handler",
-                               f"Preset 处理器无法完成：{handler_error}（HOLD，不重试、不放宽门禁）"))
+                               f"Preset 处理器无法完成：{handler_error}（仅该操作失败）"))
     if integrity.get("status") not in (None, "PASS", "SKIPPED"):
         hard.append(Diagnostic("SRC1", "skill-source",
-                               "运行期间 Skill 源码被修改：立即 HOLD，记录审计事件，"
-                               "停止继续应用策略；不自动修订源码"))
+                               "显式源码冻结检查发现修改：仅停止该策略评价，不修改源码"))
     payload["diagnostics"] = [item.as_dict() for item in hard]
     if scope_privilege(payload.get("execution_scope")) == "read_only" \
             and not payload["canonical_untouched"]:
@@ -3662,11 +3594,10 @@ def selftest() -> int:
         signals = signal_snapshot(context["state"], scheduler=context["scheduler"],
                                   index=context["index"], revisions=context["revisions"])
         check("every signal is computed", set(SIGNAL_IDS) <= set(signals))
-        check("a missing on-disk index is drift, not nothing",
+        check("a missing on-disk projection is not drift",
               trigger(context["state"], index=None, index_missing=True,
                       projection=context["index"],
-                      scheduler=context["scheduler"])["selected"]["preset_id"]
-              == "context-drift-recovery")
+                      scheduler=context["scheduler"])["hold_reason"] == "no_signal")
         cg.op_build(state_path, context["cognition_dir"])
         built = project_context(state_path)
         check("a built, matching index clears the drift signal",
@@ -3682,10 +3613,12 @@ def selftest() -> int:
         fingerprint = signal_fingerprint(signals, preset["id"])
         used = [{"preset_id": preset["id"], "signal_fingerprint": fingerprint,
                  "at_state_version": 4}]
-        repeated = trigger(context["state"], index=None, index_missing=True,
-                           projection=context["index"], records=used)
+        without_records = trigger(context["state"], index=None, index_missing=True,
+                                  projection=context["index"])
+        with_records = trigger(context["state"], index=None, index_missing=True,
+                               projection=context["index"], records=used)
         check("the recovery ledger is telemetry, not a gate",
-              repeated.get("selected") is not None)
+              with_records.get("hold_reason") == without_records.get("hold_reason"))
         check("a loop step is always advisory",
               _loop_step(context)["status"] == LOOP_STEP_STATUS
               and _loop_step(context)["hold"] is False)

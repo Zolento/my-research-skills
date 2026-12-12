@@ -1,12 +1,12 @@
 # Preset: `evidence-conflict-repair` — 证据冲突修复 / Evidence Conflict Repair
 
-> 提供版协议正文（逐字保留）+ 本仓库的机器可校验章节。加载时先读 `shared-contract.md`与选中的**这一个** Preset，不要一次注入全部 16 份。
+> 本文件描述一种独立的科研能力。它不授予执行权限，也不是编排系统。加载时先读 `shared-contract.md` 与本 Preset，不一次注入全部预设。
 
 | 字段 | 值 |
 |---|---|
 | preset id | `evidence-conflict-repair` |
 | 顶层入口 | `audit` |
-| 执行方式 | 直接运行（无需授权）|
+| 操作性质 | 在用户既有授权内使用科研能力（不产生新的执行许可）|
 | registry trigger | `event_or_manual` |
 | 分组 / 优先级 | `recovery` / 10（越小越优先）|
 | 协议来源 | 提供版 `presets/evidence-conflict-repair.md` 正文 + 本仓库 9 节契约 |
@@ -17,7 +17,7 @@
 
 - 中文意图：定位 Evidence/Claim/Prediction/Memory 的不一致，给出只能经 R10/R11 与统一证据判据执行的修复路径；本预设自身不改 canonical
 - English intent: locate evidence/claim/prediction/memory conflicts and route the R10/R11 repair
-- 入口 `audit`；执行无需授权；共同约束见 [shared-contract.md](../shared-contract.md)。
+- 入口 `audit`；共同约束见 [shared-contract.md](../shared-contract.md)。
 
 ## 2. 触发条件
 
@@ -56,12 +56,12 @@
 
 ## 6. 执行步骤
 
-**提供版执行协议（逐字）：**
+**执行协议：**
 
 1. 将相关实验和预测升级链临时置于不得提升科学支持的状态；保存冲突清单和原始来源。
 2. 逐级核对保留已写下的事前判据、结果结构/原始摘要、执行有效性、统一 Evidence Qualification、R9.O、R10/R11 及 Scope。
 3. 区分观察错误、元数据错误、无效证据、真正冲突预测；不能用猜测补齐历史 prediction_ref 或事后改变冻结规则。
-4. 按已有权限进行修复/失效传播；仅在合法状态迁移之后重建 Memory、Scheduler 投影。未解决的冲突保持 HOLD。
+4. 按真实证据进行修复/失效传播；按需重建认知投影。未解决的冲突限制相关结论被引用，不阻塞无关实验。
 5. 验证没有通过其他入口间接认证 Insight，且同一冲突不反复重试。
 
 **在本仓库中实际执行的命令：**
@@ -77,7 +77,7 @@
 
 ## 7. 输出契约
 
-**提供版产出（逐字）：**
+**产出：**
 
 冲突来源、资格判断、合法修复或 HOLD、受影响的 Claim / Insight / Memory 引用及复核结果。
 
@@ -93,15 +93,15 @@
 - 允许写入：
   - 诊断报告
 - canonical `research-state.json`：只经 R10/R11 写 claim/hypothesis 状态。
-- 恢复动作记录到 `cognition/recovery-log.jsonl`；策略决策记录到 `scheduler.strategy_decisions[]`（皆为控制平面/遥测，不是科学事实）。
+- 不默认写恢复日志或调度遥测；需要时按实际科研需要生成，缺失不构成阻塞。
 
 ## 9. 停止、失败与恢复
 
-**提供版边界与退出（逐字）：**
+**边界与退出：**
 
 （提供版未给出边界）
 
 - 机器可读停止条件：
-  - 无 R10/R11 授权（HOLD 并交人裁决）
-- 失败处理：无法继续时 `HOLD`（退出码 4）并说明 `hold_reason`；不重复检查、不放宽科学判据。
+  - 需要用户确认研究目标变更时交人裁决
+- 失败处理：该专项操作无法完成时如实报告原因；不阻塞无关科研，不放宽科学判据。
 - 恢复条件：状态变化后可再次尝试；同一失败连续多次没有新信息时，建议重新设计而不是继续重试

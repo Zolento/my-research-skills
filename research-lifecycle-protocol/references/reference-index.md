@@ -28,7 +28,7 @@
 | 评分与聚合政策 | [references/scoring-policy.md](../references/scoring-policy.md) | **两层**：**投稿就绪判定 `G1—G5`（不聚合、不打分）** + **排序六维**（**R12 主用**）；1—5 标尺；极性归一化（**仅 R7 / R10 / R13 仍用**）；逐维度中位数、**一票否决 + 带条件的推荐出口** |
 | 证据等级与措辞 | [references/evidence-policy.md](../references/evidence-policy.md) | **五类共享政策**：已核实 / 部分核实 / 据本次检索未见 / 待核实 / 待补证明 ↔ 允许与禁止表述；**§3 认知状态 ↔ 措辞等级映射**（各 R 阶段 不再各自定义） |
 | **科研汇报政策** | [references/scientific-communication-policy.md](../references/scientific-communication-policy.md) | **默认用户汇报**：`Problem → Insight → Method → Evidence → Decision`、按阶段调整篇幅、**method-depth 六问**、因果 / smoke / 编造禁令、默认隐藏的操作细节、审计 / 调试展开规则、**R12 边界** |
-| **运维自主政策** | [references/operational-autonomy-policy.md](../references/operational-autonomy-policy.md) | **执行优先、自主重试与并行、资源自由切换、外部调度器职责分离、五类真阻塞**；canonical 唯一写入、进程终止不等于完成、汇报前先对账 |
+| **运维自主政策 / 防回退权威** | [references/operational-autonomy-policy.md](../references/operational-autonomy-policy.md) | **六条不可回退架构不变量（I1—I6）、永久废弃机制清单、局部故障原则、可选辅助语义、禁止同义替换**；执行优先、自主重试与并行、资源自由切换、外部调度器职责分离、五类真阻塞；canonical 唯一写入、工程故障不等于科学否证 |
 | 受控中文写作 | [references/writing-policy.md](../references/writing-policy.md) | **落盘文档 / 对话返回 / 子代理意见共用**：三档 **asd-ste100（可选最强档，须用户显式声明）/ Strict / 中文-顺**、结构规则（硬）、词汇规则（方向；asd-ste100 档下升为执行）、中文六种机器味、**情态是内容** |
 | 受控中文 linter | [scripts/ste_lint_zh.py](../scripts/ste_lint_zh.py) | 机械首查：分号 / 超长句 / 虚动词 / 营销词 / 套话 / 同义轮换 / 被动 / 复合体貌 / 含糊词 / 半角标点；`--baseline`、`--disable`、`--selftest`（MIT，vendored） |
 | 检索实现脚本 | [scripts/literature_search.py](../scripts/literature_search.py) | 可运行实现：**本地 + 多源**并集、每源状态、`--level`、`--exhaustive`、`--also-query`、`--venue`、`--cited-by`、退避、代理检测、`--check-env` |

@@ -160,8 +160,8 @@ class TestAgentInstructions(FreedomBase):
         joined = " ".join(str(step.get("command")) for step in payload["steps"])
         for old in ("PEIG", "AALG", "R8", "R9.O", "EIG", "预算"):
             self.assertNotIn(old, joined, f"loop 步骤仍要求 {old}")
-        # 预测与证据核对是可选项，不是每周目固定关卡
-        self.assertIn("可选", joined)
+        # 预测与证据核对是按需能力，不是每周目固定关卡
+        self.assertTrue("可选" in joined or "按需" in joined)
         self.assertNotIn("for_transition", joined)
 
     def test_the_documented_step_table_matches_the_cli(self):

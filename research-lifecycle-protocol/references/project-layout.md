@@ -223,8 +223,9 @@ linked worktree 不得作为新项目重新 Bootstrap。未启用 Mesh 时，本
 > **控制根只有两个合法名字，内容同构：** 新项目用 `.research-lifecycle-protocol/`。
 > 已有项目沿用 `.research-idea-pipeline/`。两者都不需要迁移，同一项目不得并存。
 >
-> **`meta/operator-stats.json` 是只读汇总** —— 权威来源是各路线 `scheduler.json` 的
-> `operator_stats`（遥测，不入 state），只记录「系统自己哪种算子有效」。
+> **`meta/operator-stats.json` 是只读汇总** —— 数据来源是各路线 `scheduler.json` 的
+> `operator_stats`（历史可选遥测，不入 state，不是科学事实，也不是执行依据）。它只记录
+> 「系统自己哪种算子有效」，缺失或损坏不影响科研。
 >
 > **`populations/` 收三类 search artifact（都不是 `state` object）：**
 > `populations/archive/` 存 QD archive 重排记录；

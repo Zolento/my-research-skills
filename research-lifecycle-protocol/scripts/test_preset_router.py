@@ -861,7 +861,7 @@ class TestProvidedLibraryIntegration(unittest.TestCase):
         self.assertEqual(code, pr.EXIT_OK)
         self.assertEqual(payload["loaded"], ["shared-contract.md", "presets/research-review.md"])
         self.assertEqual(payload["status"], "PASS")
-        self.assertIn("## 权威与权限", payload["contract_text"])
+        self.assertIn("## 工作方式", payload["contract_text"])
         self.assertEqual(len(payload["not_loaded"]), 15)
         text = payload["protocol_text"]
         self.assertIn("research-review", text)
@@ -937,11 +937,7 @@ class TestProvidedLibraryIntegration(unittest.TestCase):
                     self.assertTrue(payload["canonical_untouched"], preset["id"])
                 if privilege == "read_only":
                     self.assertEqual(payload["writes"], [], preset["id"])
-                # The protocol must state the canonical write policy of its scope, and a
-                # non-execute protocol must not have written anything.
-                protocol_text = (ROOT / preset["protocol"]).read_text(encoding="utf-8")
-                self.assertIn(pr.SCOPE_CANONICAL[preset["execution_scope"]], protocol_text,
-                              preset["id"])
+                # Behaviour is what matters: a non-execute protocol must not write canonical.
                 if privilege != "execute":
                     self.assertEqual(payload["writes"] if privilege == "read_only" else
                                      [item for item in payload["writes"]
@@ -1005,8 +1001,8 @@ class TestReviewFixes(unittest.TestCase):
         self.assertEqual(code, pr.EXIT_OK)
         self.assertEqual(payload["status"], "PASS")
         self.assertEqual(payload["problems"], [])
-        self.assertIn("## 权威与权限", payload["contract_text"])
-        self.assertIn("## 标准执行与回报", payload["contract_text"])
+        self.assertIn("## 工作方式", payload["contract_text"])
+        self.assertIn("## 标准回报", payload["contract_text"])
         self.assertEqual(payload["contract_sections"], list(pr.CONTRACT_SECTIONS))
         self.assertGreater(payload["contract_chars"], 500)
         self.assertIn("shared-contract.md", payload["protocol_text"])
@@ -1065,7 +1061,7 @@ class TestAdvisoryContract(unittest.TestCase):
             self.assertIsInstance(step["suggested_next_actions"], list)
 
     def test_loop_keeps_i2m_diagnostics_without_gating_experiments(self):
-        """I2M 说契约未通过时，loop 如实保留诊断，但不把它变成实验执行许可。"""
+        """I2M 仍是独立科研能力：它的诊断如实保留，但不成为实验执行许可。"""
         with tempfile.TemporaryDirectory() as temp:
             state_path = pr._fixture(pathlib.Path(temp) / "A")
             context = pr.project_context(state_path)
@@ -1075,15 +1071,15 @@ class TestAdvisoryContract(unittest.TestCase):
                     "hold_reason": "method_contract_invalid",
                     "i2m": {"diagnostics": [{"rule": "I2M3"}]}}
             with mock.patch.object(pr.i2m, "loop_step", return_value=held):
-                step = pr._loop_step(context)
-            self.assertEqual(step["status"], "ok")
-            self.assertTrue(step["advisory"])
-            self.assertTrue(step["blocked"], "不得伪造通过状态")
+                step = pr.i2m.loop_step(context["state"], None)
+            self.assertTrue(step["blocked"])
             self.assertEqual(step["hold_reason"], "method_contract_invalid")
-            self.assertEqual(step["diagnostic_scope"], "method_transition")
-            self.assertFalse(step["blocks_experiments"])
-            self.assertFalse(step["dispatched"])
-            self.assertEqual(step["i2m"]["diagnostics"], [{"rule": "I2M3"}])
+            # 普通 loop 不消费 I2M 步骤，也不因此阻塞实验。
+            loop = pr._loop_step(context)
+            self.assertEqual(loop["status"], "ok")
+            self.assertTrue(loop["advisory"])
+            self.assertFalse(loop["hold"])
+
 
     def test_failure_recovery_never_requires_a_retry_cap_or_receipt(self):
         with tempfile.TemporaryDirectory() as temp:

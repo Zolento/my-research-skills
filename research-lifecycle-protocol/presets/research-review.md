@@ -1,12 +1,12 @@
 # Preset: `research-review` — 科学进展回顾 / Research Review
 
-> 提供版协议正文（逐字保留）+ 本仓库的机器可校验章节。加载时先读 `shared-contract.md`与选中的**这一个** Preset，不要一次注入全部 16 份。
+> 本文件描述一种独立的科研能力。它不授予执行权限，也不是编排系统。加载时先读 `shared-contract.md` 与本 Preset，不一次注入全部预设。
 
 | 字段 | 值 |
 |---|---|
 | preset id | `research-review` |
 | 顶层入口 | `continue-research` |
-| 执行方式 | 直接运行（无需授权）|
+| 操作性质 | 在用户既有授权内使用科研能力（不产生新的执行许可）|
 | registry trigger | `manual` |
 | 分组 / 优先级 | `user` / 100（越小越优先）|
 | 协议来源 | 提供版 `presets/research-review.md` 正文 + 本仓库 9 节契约 |
@@ -17,7 +17,7 @@
 
 - 中文意图：只读总结：已确立的结论、仍未知的部分、未完成任务与下一决策选项
 - English intent: read-only summary of established results, unknowns and next decisions
-- 入口 `continue-research`；执行无需授权；共同约束见 [shared-contract.md](../shared-contract.md)。
+- 入口 `continue-research`；共同约束见 [shared-contract.md](../shared-contract.md)。
 
 ## 2. 触发条件
 
@@ -56,9 +56,9 @@
 
 ## 6. 执行步骤
 
-**提供版执行协议（逐字）：**
+**执行协议：**
 
-1. 以只读方式恢复路线、主锚点、State、Cognitive Memory、最近有效实验、预算和调度记录。
+1. 以只读方式恢复路线、主锚点、State、必要研究文档与最近有效实验；认知投影、历史预算和调度记录可选。
 2. 将发现分成：有效证据支持、竞争假说、无效/失败执行、尚未解释异常、被否证范围。
 3. 指出当前最薄弱的因果/数学链条和最高价值的不确定性；辨别是否因反复归因而停滞。
 4. 比较不超过三种下一动作，说明各自的决策价值、证据条件和成本，不派遣任何动作。
@@ -75,7 +75,7 @@
 
 ## 7. 输出契约
 
-**提供版产出（逐字）：**
+**产出：**
 
 一页研究现状，包含 Scientific Delta、未解机制、最关键风险与下一建议。明确标记 `read_only`，不得写回 State、启动 GPU 或暗中切换为执行模式。
 
@@ -91,17 +91,17 @@
 - 允许写入：
   - cognition/context-brief.md（可选）
 - canonical `research-state.json`：不写 canonical。
-- 恢复动作记录到 `cognition/recovery-log.jsonl`；策略决策记录到 `scheduler.strategy_decisions[]`（皆为控制平面/遥测，不是科学事实）。
+- 不默认写恢复日志或调度遥测；需要时按实际科研需要生成，缺失不构成阻塞。
 
 ## 9. 停止、失败与恢复
 
-**提供版边界与退出（逐字）：**
+**边界与退出：**
 
 （提供版未给出边界）
 
 - 机器可读停止条件：
   - 报告输出即停
-- 失败处理：无法继续时 `HOLD`（退出码 4）并说明 `hold_reason`；不重复检查、不放宽科学判据。
+- 失败处理：该专项操作无法完成时如实报告原因；不阻塞无关科研，不放宽科学判据。
 - 恢复条件：状态变化后可再次尝试；同一失败连续多次没有新信息时，建议重新设计而不是继续重试
 
 ---

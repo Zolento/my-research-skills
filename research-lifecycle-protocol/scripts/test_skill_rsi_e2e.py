@@ -387,9 +387,11 @@ class TestLatentBugRegressions(RsiProject):
             # The tampered log is no longer a valid ACTIVE policy source.
             self.assertIsNone(pr.scoped_policy_state(pr.project_context(state_path))["candidate"])
             payload = pr.run_preset("research-loop", state_path)[0]
-            self.assertEqual(payload["status"], "HOLD")
-            self.assertEqual(payload["hold_reason"], "policy_store_tampered")
-            self.assertEqual(payload["decision"]["policy_delta"]["status"], "none")
+            # v3.0：损坏策略只停止策略消费，不阻塞科研，也不产生 HOLD。
+            self.assertNotEqual(payload["status"], "HOLD")
+            self.assertFalse(payload["decision"]["policy_delta"]["status"] == "applied")
+            self.assertTrue(any("策略" in note for note in payload["observed"]["notes"]))
+
 
     def test_a_damaged_trajectory_store_holds_instead_of_crashing(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -398,10 +400,11 @@ class TestLatentBugRegressions(RsiProject):
             self.activate(state_path)
             (state_path.parent / dt.TRAJECTORY_NAME).write_text('{"broken\n', encoding="utf-8")
             payload, diagnostics, code = pr.run_preset("research-loop", state_path, apply=True)
-            self.assertEqual(payload["status"], "HOLD")
-            self.assertIn("decision_trajectory", payload["hold_reason"])
+            # v3.0：轨迹写入失败只影响该记录，不阻塞普通科研。
+            self.assertNotEqual(payload["status"], "HOLD")
             self.assertTrue(payload["canonical_untouched"])
-            self.assertEqual(payload["decision"]["policy_delta"]["status"], "none")
+            self.assertTrue(any("轨迹" in note for note in payload["observed"]["notes"]))
+
 
     def test_no_policy_delta_is_claimed_when_nothing_is_dispatched(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -494,13 +497,16 @@ class TestSourceFreezeOnEveryRun(RsiProject):
     def test_a_read_only_run_is_verified_but_writes_nothing(self):
         with tempfile.TemporaryDirectory() as temp:
             state_path = self.project(pathlib.Path(temp) / "A")
-            for preset_id in ("research-review", "research-audit", "loop-health-check"):
+            # 普通科研调用不运行源码冻结：只有显式策略/Skill-RSI 评价才冻结源码。
+            for preset_id in ("research-review", "research-audit", "loop-health-check",
+                              "research-loop"):
                 for apply in (False, True):
                     payload, _, _ = pr.run_preset(preset_id, state_path, apply=apply)
-                    integrity = payload.get("source_integrity") or {}
-                    self.assertEqual(integrity.get("status"), "PASS", (preset_id, apply))
+                    integrity = payload.get("source_integrity") or {"status": "SKIPPED"}
+                    self.assertEqual(integrity.get("status"), "SKIPPED", (preset_id, apply))
                     self.assertEqual(payload["writes"], [], (preset_id, apply))
-                    self.assertFalse(integrity.get("event"), (preset_id, apply))
+            self.assertEqual(pr.SOURCE_FREEZE_PRESETS, frozenset({"strategy-evolution"}))
+
 
     def test_an_applying_run_without_writes_leaves_no_audit_event(self):
         """v3.0：research-loop 只给建议、不写状态，因此 apply 也不留审计事件。"""
@@ -530,9 +536,10 @@ class TestSourceFreezeOnEveryRun(RsiProject):
             store.parent.mkdir(parents=True, exist_ok=True)
             store.write_bytes(b"\xff\xfe\x00not utf-8")
             payload, _, code = pr.run_preset("research-loop", state_path, apply=True)
-            self.assertEqual(payload["status"], "HOLD")
-            self.assertEqual(code, pr.EXIT_ENV)
-            self.assertEqual(payload["hold_reason"], "policy_store_tampered")
+            self.assertNotEqual(payload["status"], "HOLD")
+            self.assertEqual(code, pr.EXIT_OK)
+            self.assertTrue(any("策略" in note for note in payload["observed"]["notes"]))
+
 
     def test_an_unreadable_trajectory_store_holds(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -541,8 +548,10 @@ class TestSourceFreezeOnEveryRun(RsiProject):
             self.activate(state_path)
             (state_path.parent / dt.TRAJECTORY_NAME).write_bytes(b"\xff\xfe\x00not utf-8")
             payload, _, code = pr.run_preset("research-loop", state_path, apply=True)
-            self.assertEqual(payload["status"], "HOLD")
-            self.assertIn("decision_trajectory_unreadable", payload["hold_reason"])
+            self.assertNotEqual(payload["status"], "HOLD")
+            self.assertEqual(code, pr.EXIT_OK)
+            self.assertTrue(any("轨迹" in note for note in payload["observed"]["notes"]))
+
 
     def test_an_orphan_head_digest_is_tampering(self):
         with tempfile.TemporaryDirectory() as temp:

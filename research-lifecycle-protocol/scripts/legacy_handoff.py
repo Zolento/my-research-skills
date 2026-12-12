@@ -186,11 +186,12 @@ def _scheduler_findings(state: Dict[str, Any], route_dir: Path) -> List[Finding]
     try:
         scheduler = json.loads(scheduler_path.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, UnicodeDecodeError) as exc:
-        findings.append(Finding("LH4", BLOCKING, str(scheduler_path),
-                                f"scheduler 存在但不可解析：{exc}"))
+        findings.append(Finding("LH4", INFO, str(scheduler_path),
+                                f"scheduler 存在但不可解析（可选遥测，不影响接续）：{exc}"))
         return findings
     if not isinstance(scheduler, dict):
-        findings.append(Finding("LH4", BLOCKING, str(scheduler_path), "scheduler 必须是对象"))
+        findings.append(Finding("LH4", INFO, str(scheduler_path),
+                                "scheduler 不是对象（可选遥测，不影响接续）"))
         return findings
     state_version = state.get("state_version")
     if scheduler.get("state_version") != state_version:
@@ -210,8 +211,9 @@ def _execution_ledger_findings(route_dir: Path) -> List[Finding]:
         return []
     entries = sorted(path.name for path in ledger.rglob("*") if path.is_file())
     return [Finding("LH11", INFO, str(ledger),
-                    f"存在执行 ledger（{len(entries)} 个文件）：诊断与 pilot 预算已消耗，"
-                    "接管不得重置 counters、ID、seed 或 stop rule")]
+                    f"存在历史执行 ledger（{len(entries)} 个文件）：仅保存历史运行事实。"
+                    "旧预算、配额和计数不参与现行科研执行；真实实验 ID、seed 与已冻结条件"
+                    "仍需保护，不重编号、不重置。")]
 
 
 def _contract_findings(state: Dict[str, Any]) -> List[Finding]:
@@ -925,21 +927,18 @@ def resume_decision(state_path: Path) -> Dict[str, Any]:
             record = None
     schema_ok = bool(record) and record.get("_schema") == SCHEMA_HANDOFF
     reasons: List[str] = []
-    incompatible = False
-    if not schema_ok and _history_versions(route_dir):
-        incompatible = True
-        reasons.append("该路线有历史版本但尚未完成接管（缺少或不兼容的 handoff 记录）："
-                       "需要一次性 Cold Handoff")
     if schema_ok:
         reasons.append("接管记录有效：已初始化项目，直接 Research Resume")
-    if not reasons:
-        reasons.append("canonical state 有效且没有未完成接管：直接 Research Resume"
-                       "（缺失派生报告不等于状态损坏）")
-    decision.update(route=COLD_HANDOFF_ROUTE if incompatible else RESEARCH_RESUME_ROUTE,
+    else:
+        # A missing/incompatible handoff record is NOT a reason to re-takeover. History
+        # versions only mean the project has history; they do not prove incompatibility.
+        reasons.append("canonical state 有效：直接继续科研"
+                       "（没有 handoff 记录或派生报告不构成重新接管的理由）")
+    decision.update(route=RESEARCH_RESUME_ROUTE,
                     initialized=True, handoff_record=str(handoff_path) if schema_ok else None,
                     state_version=detection.get("state_version"), reasons=reasons,
                     bootstrap_forbidden=True,
-                    note="state_version 增加或缺少派生报告都不构成重新接管的理由。")
+                    note="state_version 增加、缺少派生报告或没有 handoff 记录都不构成重新接管的理由。")
     return decision
 
 

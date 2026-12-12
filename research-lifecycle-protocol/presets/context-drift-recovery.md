@@ -1,12 +1,12 @@
 # Preset: `context-drift-recovery` — 上下文漂移恢复 / Context Drift Recovery
 
-> 提供版协议正文（逐字保留）+ 本仓库的机器可校验章节。加载时先读 `shared-contract.md`与选中的**这一个** Preset，不要一次注入全部 16 份。
+> 本文件描述一种独立的科研能力。它不授予执行权限，也不是编排系统。加载时先读 `shared-contract.md` 与本 Preset，不一次注入全部预设。
 
 | 字段 | 值 |
 |---|---|
 | preset id | `context-drift-recovery` |
 | 顶层入口 | `continue-research` |
-| 执行方式 | 直接运行（无需授权）|
+| 操作性质 | 在用户既有授权内使用科研能力（不产生新的执行许可）|
 | registry trigger | `event` |
 | 分组 / 优先级 | `recovery` / 20（越小越优先）|
 | 协议来源 | 提供版 `presets/context-drift-recovery.md` 正文 + 本仓库 9 节契约 |
@@ -17,7 +17,7 @@
 
 - 中文意图：从磁盘重建 skill 契约、canonical state 与认知投影，检测并修复投影漂移
 - English intent: rebuild the skill contract, state and projections from disk
-- 入口 `continue-research`；执行无需授权；共同约束见 [shared-contract.md](../shared-contract.md)。
+- 入口 `continue-research`；共同约束见 [shared-contract.md](../shared-contract.md)。
 
 ## 2. 触发条件
 
@@ -55,12 +55,12 @@
 
 ## 6. 执行步骤
 
-**提供版执行协议（逐字）：**
+**执行协议：**
 
 1. 暂停派遣新副作用动作，保存当前动作和触发事件；避免重复记录同一状态版本的事件。
-2. 重新从磁盘加载 Skill 核心规则、当前路线锚点、State、Scheduler、Cognitive Memory 与执行检查点；检查版本与权限。
+2. 重新从磁盘加载当前任务真正需要的 Skill 核心规则、路线锚点、State 与必要研究文档；Scheduler 与认知投影为可选。
 3. 核验下一动作是否仍合法，是否重复完成或被失败证据禁止；记录漂移类型和已恢复的契约。
-4. 可恢复则回到中断动作；不可恢复则 HOLD，报告唯一明确的阻断原因。不得在恢复流程内递归调用自身。
+4. 可恢复则回到中断动作；确实无法恢复时如实报告具体原因，不阻塞无关科研，也不递归调用自身。
 
 **在本仓库中实际执行的命令：**
 
@@ -74,7 +74,7 @@
 
 ## 7. 输出契约
 
-**提供版产出（逐字）：**
+**产出：**
 
 recovered/hold、前后版本与动作、恢复证据、仍存在的缺口。
 
@@ -90,15 +90,15 @@ recovered/hold、前后版本与动作、恢复证据、仍存在的缺口。
   - cognition/index.json
   - cognition/context-brief.md
 - canonical `research-state.json`：不写 canonical。
-- 恢复动作记录到 `cognition/recovery-log.jsonl`；策略决策记录到 `scheduler.strategy_decisions[]`（皆为控制平面/遥测，不是科学事实）。
+- 不默认写恢复日志或调度遥测；需要时按实际科研需要生成，缺失不构成阻塞。
 
 ## 9. 停止、失败与恢复
 
-**提供版边界与退出（逐字）：**
+**边界与退出：**
 
 （提供版未给出边界）
 
 - 机器可读停止条件：
   - 重建后仍不一致（交人裁决）
-- 失败处理：无法继续时 `HOLD`（退出码 4）并说明 `hold_reason`；不重复检查、不放宽科学判据。
+- 失败处理：该专项操作无法完成时如实报告原因；不阻塞无关科研，不放宽科学判据。
 - 恢复条件：状态变化后可再次尝试；同一失败连续多次没有新信息时，建议重新设计而不是继续重试

@@ -770,3 +770,17 @@ DSH 的 skill 扫描根与优先级（`@deepseek-ai/dsh-skill-filesystem`）：
 - 仓库内的 `research-lifecycle-protocol/SKILL.md` 保持 `name: research-lifecycle-protocol`，不得为安装改名。
 - 安装前备份旧目录；安装后核对 `npx skills list -g` 或直接检查 frontmatter。
 - 安装源不得指向会被清理的 `/tmp`；用持久目录或 `--copy`。
+
+## 24. RLP 永久架构边界（仅约束 RLP 组件）
+
+本节只约束 `research-lifecycle-protocol/` 的开发，不扩展到本仓库其他 skill，也不得复制进科研项目模板。
+
+- 所有 RLP 未来修改必须遵守 `research-lifecycle-protocol/SKILL.md` §1.1 的六条不可回退架构不变量：
+  I1 科研能力独立性、I2 执行权限单一来源、I3 辅助故障局部化、I4 知识与执行分离、
+  I5 管理副作用最小化、I6 历史兼容非依赖。
+- 不得恢复 2.x 执行体系：审批/签发、receipt、EIG 门禁、预算配额、固定阶段、Scheduler 许可、
+  强制维护、全仓源码认证。禁止用改名、可选开关、默认 PASS、白名单豁免或更换存储文件恢复等价行为。
+- 新增或修改运行时能力时，按 §22 验证五环（Producer / Runtime Entry / Consumer / Decision Effect /
+  Persistence），并用真实行为回归测试保护架构边界，而不是用固定长文本冻结旧流程。
+- 详细废弃机制与局部故障语义以 `research-lifecycle-protocol/references/operational-autonomy-policy.md`
+  为唯一权威；不得另建防回退管理系统、许可证或审批账本。

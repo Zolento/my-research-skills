@@ -4,12 +4,13 @@
 逐字字段、每个 R 阶段的读写时机、Shape Gate S1—S7 与引用完整性 V1—V24 都写在这里。各 phase 文件只引用本文件，
 **不得**各自再定义一遍枚举——各写一遍就是新的漂移源。
 
-**权威顺序：** 仓库级 spec `docs/r-architecture-wave1-spec.md`
-（唯一接口契约；**不随本 skill 安装**，故此处**刻意不作链接**——
-指向包外的链接在安装态必然断）> 本文件（state 类）> [claim-first-policy.md](claim-first-policy.md)
-（claim 类）> [evidence-policy.md](evidence-policy.md)（措辞类）>
-[scoring-policy.md](scoring-policy.md)（评分类）> 各 phase 文件。
-本文件与 spec 冲突时**以 spec 为准**，**不得**自行解释或放宽。
+**现行权威与旧 spec 的定位：** 当前科研行为、执行语义与数据契约以
+[../SKILL.md](../SKILL.md) 与本文件为准。仓库级 spec `docs/r-architecture-wave1-spec.md`
+只作为**已有 schema、ID、枚举与数据结构的兼容来源**（它**不随本 skill 安装**，故此处不作链接）；
+它**不是**现行实验执行规则的权威。若旧 spec 与本文件在数据契合同，保留真实数据结构要求；
+若在旧执行语义上不同，以当前 `SKILL.md` 为准，并删除旧执行管理要求，历史数据无需迁移。
+[claim-first-policy.md](claim-first-policy.md)（claim 类）、[evidence-policy.md](evidence-policy.md)
+（措辞类）、[scoring-policy.md](scoring-policy.md)（评分类）各管其接口。
 
 **机器强制：** [../scripts/state_check.py](../scripts/state_check.py) 逐条执行 §4.0 的 S1—S7 与 §4.1 的 V1—V24
 **没有 validator，「一等对象」是宣言，不是机制**（spec §2.3）。
@@ -21,7 +22,7 @@
 
 ## 1. 双循环与 R1 的常驻性
 
-**结论：`state` 是唯一的机器状态权威；双循环的每个阶段开工前先读它，收工前写回它。**
+**结论：`state` 是唯一的机器科研知识权威。开始或恢复研究任务时读取相关信息；获得重要科研知识、发现影响旧结论的错误或作出科学决策时更新。不是每个阶段或每次能力调用都必须读写。**
 
 ```
 R0 Research Contract ─▶ R1 Research World Model ─▶ R2 Field Mapping
@@ -62,8 +63,8 @@ R0 Research Contract ─▶ R1 Research World Model ─▶ R2 Field Mapping
    再由 R1/R8/R10 处理并重新冻结，见 [rhetoric-equivalence-policy.md](rhetoric-equivalence-policy.md)。
 5. **state 不得写成散文。** 每个对象**必须**落 §3 的字段与 ID 引用；自然语言只允许出现在
    `statement` / `scope` / `interpretation` / `why` 这类字符串字段里，**不得**用一段文字代替 ID 引用。
-6. **收工条件含校验。** 任何写回 state 的阶段，收工前**必须**跑 `state_check.py`；硬违规未清零，
-   该阶段**不得**宣告完成（退出码见 §4）。
+6. **写回可用结构校验。** 实际修改 state 时可用 `state_check.py` 复核 JSON、字段与引用结构；但它是结构检查，
+   不证明数学模型、前向算子或训练代码正确，也不是每次运行或训练的前置条件。
 
 **双循环各自对 state 的作用：**
 
@@ -653,7 +654,7 @@ S 只查**齐全 / 必填 / 类型 / 枚举 / 对象形状**；语义一致性�
 
 ## 5. 写入时机：每个 R 阶段读什么、写什么
 
-**结论：每个阶段都必须「先读 state，再写 state」；下面是逐阶段的读写契约，phase 文件不得超出该表。**
+**结论：下表描述各科研能力**按需**读取与更新 state 的关系，不是每轮必经的流程。能力未使用就不产生 delta；一次科研可跨多行，也可只涉及少数对象。**
 
 **说明：** R1 **不占行**——它是被反复读写的常驻对象（§1 硬规则 1）。R4 / R5 属 Wave 2
 （spec §8），本轮不单独列行；其产出经 R6 落入 `hypotheses[]` / `uncertainties[]`。
@@ -707,8 +708,8 @@ S 只查**齐全 / 必填 / 类型 / 枚举 / 对象形状**；语义一致性�
 
 **读写的四条硬规则：**
 
-1. **写回是收工条件。** 任何阶段**不得**在未写回 state 的情况下宣告完成；「结果只在对话里」
-   等于没有结果（与 [claim-first-policy.md](claim-first-policy.md) §6 规则 5 的落盘纪律一致）。
+1. **重要认识要落盘，但不是每个阶段都写。** 获得有价值的科研知识时写入 state，避免只停留在对话里；
+   没有科学知识变化时不必生成虚假 delta。
 2. **只写本阶段的行。** 表中未列出的字段**不得**顺手改（例如 R9 **不得**直接改 `claims[].status`
    ——那是 R10 / R14 的处置权限）。跨阶段修改**必须**走 `repairs[].state_delta`。
 3. **状态迁移只能取枚举值。** 任何「部分支持但还没定」的中间态**必须**落到枚举里最接近的一个
@@ -718,15 +719,14 @@ S 只查**齐全 / 必填 / 类型 / 枚举 / 对象形状**；语义一致性�
    **R14 的写集合永不含 `claims[].status`**。停一个 hypothesis / 停一条路线是**资源决策**，
    不是**真值判决**。完整定义见 [../SKILL.md](../SKILL.md) §1 与 §4。
 
-**维护更新 ≠ 科学更新（新增，不改既有写表）：**
+**维护更新 ≠ 科学更新：**
 
-- **A 类维护**（认知投影、`STATUS.md`、索引、日志归档、非科学事实同步）**只写派生视图**，
-  **不得写 `research-state.json`，不得推高 `state_version`**。重复执行必须幂等。
-- **B 类科学更新**（outcome / claim / hypothesis / evidence / failure / assurance /
-  decision）必须走本表列出的阶段与既有事务，**不得**用「维护」名义直接改 canonical。
-- 投影刷新失败时保留原 state 与失败原因，**不得**声称已同步。
-- 详细分类与授权边界见
-  [operational-autonomy-policy.md](operational-autonomy-policy.md)。
+- 认知投影、`STATUS.md`、索引、日志归档等派生视图**只写自己**，不写 `research-state.json`，
+  不推高 `state_version`；重复执行必须幂等。
+- Outcome / claim / hypothesis / evidence / failure / assurance / decision 等科学更新按真实证据与
+  科学判断写入 canonical，不要求固定事务或独立认证。
+- 派生视图刷新失败时保留原 state 与真实原因，不声称已同步；这不阻塞无关科研。
+- 详细边界见 [operational-autonomy-policy.md](operational-autonomy-policy.md)。
 
 ---
 

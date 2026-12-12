@@ -1,12 +1,12 @@
 # Preset: `scientific-replanning` — 科学重规划 / Scientific Replanning
 
-> 提供版协议正文（逐字保留）+ 本仓库的机器可校验章节。加载时先读 `shared-contract.md`与选中的**这一个** Preset，不要一次注入全部 16 份。
+> 本文件描述一种独立的科研能力。它不授予执行权限，也不是编排系统。加载时先读 `shared-contract.md` 与本 Preset，不一次注入全部预设。
 
 | 字段 | 值 |
 |---|---|
 | preset id | `scientific-replanning` |
 | 顶层入口 | `continue-research` |
-| 执行方式 | 直接运行（无需授权）|
+| 操作性质 | 在用户既有授权内使用科研能力（不产生新的执行许可）|
 | registry trigger | `manual_or_blocked` |
 | 分组 / 优先级 | `user` / 100（越小越优先）|
 | 协议来源 | 提供版 `presets/scientific-replanning.md` 正文 + 本仓库 9 节契约 |
@@ -17,7 +17,7 @@
 
 - 中文意图：依据否证、停滞与资源约束调整研究策略：改的是下一步做什么，不是改写既有证据
 - English intent: adjust strategy from refutations, stagnation and constraints
-- 入口 `continue-research`；执行无需授权；共同约束见 [shared-contract.md](../shared-contract.md)。
+- 入口 `continue-research`；共同约束见 [shared-contract.md](../shared-contract.md)。
 
 ## 2. 触发条件
 
@@ -57,13 +57,13 @@
 
 ## 6. 执行步骤
 
-**提供版执行协议（逐字）：**
+**执行协议：**
 
 1. 恢复锚点、已完成与无效实验、失败边界、剩余资源、合法行动集合。
 2. 将已验证事实与未证实解释分开；提出至少两条可执行的替代研究路径，给出各自的关键依赖、判别试验和失败条件。
 3. 对路径比较科学重要性、执行依赖、证据质量、预期决策变化和成本；不得简单以 EIG 或模型自评分选优。
 4. 标记 retain / defer / abandon / request_anchor_change。需要变更项目主锚点只能准备 Anchor Change Order 请求用户授权；不得自动执行。
-5. 选一项合法下一动作，写入现有计划/调度通道并报告是否实际派遣。只生成建议，不擅自改研究目标。
+5. 提出建议的下一项科学动作并报告是否实际执行；只生成建议，不擅自改研究目标，也不依赖调度通道。
 
 **在本仓库中实际执行的命令：**
 
@@ -78,7 +78,7 @@
 
 ## 7. 输出契约
 
-**提供版产出（逐字）：**
+**产出：**
 
 路线重排、弃置理由、资源约束、下一决策及可证伪的成功/失败标准。
 
@@ -95,15 +95,15 @@
   - research-state.json（只经 R10/R11 权限）
   - 策略记忆
 - canonical `research-state.json`：不写 canonical（只产出计划）。
-- 恢复动作记录到 `cognition/recovery-log.jsonl`；策略决策记录到 `scheduler.strategy_decisions[]`（皆为控制平面/遥测，不是科学事实）。
+- 不默认写恢复日志或调度遥测；需要时按实际科研需要生成，缺失不构成阻塞。
 
 ## 9. 停止、失败与恢复
 
-**提供版边界与退出（逐字）：**
+**边界与退出：**
 
 （提供版未给出边界）
 
 - 机器可读停止条件：
-  - 无合法改法（HOLD 并交人裁决）
-- 失败处理：无法继续时 `HOLD`（退出码 4）并说明 `hold_reason`；不重复检查、不放宽科学判据。
+  - 需要用户裁决目标或资源边界
+- 失败处理：该专项操作无法完成时如实报告原因；不阻塞无关科研，不放宽科学判据。
 - 恢复条件：状态变化后可再次尝试；同一失败连续多次没有新信息时，建议重新设计而不是继续重试

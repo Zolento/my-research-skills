@@ -252,12 +252,12 @@ npx skills add "Zolento/my-research-skills#research-lifecycle-protocol/dev@resea
 | 场景 | 操作 | 说明 |
 |---|---|---|
 | 无 canonical state | Bootstrap | 按 §0.3 执行 |
-| 有历史但未完成接管 / 真实不兼容迁移 | **Cold Handoff**（`legacy_handoff.py take`）| 一次性：兼容性审计、投影重建、接管报告、可回滚；**不伪造预注册**，canonical state 无损 |
-| 已有有效 state（含 `/loop` 每轮唤醒、`continue-research`、会话恢复、上下文压缩后重载）| **Research Resume** | 直接读 canonical state + 认知投影 + Scheduler + 已有方法产物，继续未完成的科研行动 |
+| 用户主动请求迁移，或出现真实结构损坏/控制根歧义 | **Cold Handoff**（`legacy_handoff.py take`）| 按需一次性维护：兼容性审计、投影重建、接管报告、可回滚；**不伪造预注册**，canonical state 无损。仅有历史或缺少 handoff 记录**不**触发 |
+| 已有有效 state（含 `/loop` 每轮唤醒、`continue-research`、会话恢复、上下文压缩后重载）| **Research Resume** | 直接读 canonical state 与当前任务需要的文档/结果，继续未完成的科研行动；认知投影与 Scheduler 可选 |
 | state 不可读 / 真实证据异常 | Recover / HOLD | 走既有恢复链，**不得**通过重建 state 绕过 |
 **已有 `research-state.json` ≠ 需要完整接管**；`state_version` 增长、缺少派生报告都**不**构成重新
 接管的理由。职责边界：Legacy Handoff 只做一次性接管；Research Recovery 恢复当前科研状态；
-Context Drift Recovery 处理投影漂移；Cognition 维护可重建记忆；Scheduler/I2M 决定下一步行动。
+Context Drift Recovery 处理投影漂移；Cognition 维护可重建记忆；Scheduler/I2M 只提供可选建议，不决定执行权限。
 
 ## 9. 历史保留迁移：存储完整性与科研合规性分开
 

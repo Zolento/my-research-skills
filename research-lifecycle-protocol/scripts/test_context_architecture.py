@@ -186,16 +186,18 @@ class TestContextPlanner(unittest.TestCase):
         payload = cplan.plan(entry="continue-research", preset_id="research-loop",
                              domain="mri-reconstruction",
                              domain_slices=["no-such-slice"])
-        self.assertFalse(payload["can_proceed"])
+        self.assertTrue(payload["can_proceed"], "缺失资料不得阻塞科研")
         self.assertTrue(any("no-such-slice" in item["path"]
-                            for item in payload["blocked_missing"]))
+                            for item in payload["missing"]))
+
 
     def test_blocking_state_stops_execution(self) -> None:
-        # v3.0：MIGRATION_REQUIRED 不再是阻断态；真实的阻断态是锁与坏根
+        # v3.0：旧阻断态只作为上下文提示，不构成执行门禁。
         payload = cplan.plan(entry="continue-research", preset_id="research-loop",
                              blockers=["MAINTENANCE_IN_PROGRESS"])
-        self.assertFalse(payload["can_proceed"])
-        self.assertEqual(payload["status"], "BLOCKED")
+        self.assertTrue(payload["can_proceed"])
+        self.assertTrue(any("MAINTENANCE_IN_PROGRESS" in h for h in payload["hints"]))
+
 
     def test_read_only_and_execute_differ_only_in_authorisation(self) -> None:
         ro = cplan.plan(entry="continue-research", preset_id="research-loop",
@@ -224,8 +226,9 @@ class TestContextPlanner(unittest.TestCase):
                                    "exists": False, "chars": 0, "bytes": 0, "digest": None,
                                    "full_chars": 0})
         executed = cplan.execute(payload)
-        self.assertFalse(executed["can_proceed"], "缺必需上下文不得继续")
+        self.assertTrue(executed["can_proceed"], "缺资料不得阻塞科研")
         self.assertTrue(executed["blocked_missing"])
+
 
     def test_over_budget_reports_instead_of_truncating(self) -> None:
         saved = cplan.BUDGETS["protocol_chars"]
@@ -239,14 +242,12 @@ class TestContextPlanner(unittest.TestCase):
         self.assertIn("冻结条件", payload["budget"]["never_truncate"])
         # v3.0：上下文预算只影响这次加载多少，不阻止科研
         self.assertTrue(payload["can_proceed"])
-        self.assertTrue(payload["advisory"])
-        self.assertIn("分批加载", " ".join(payload["advisory_reasons"]))
 
     def test_gate_ownership_is_explicit_even_when_rules_are_not_loaded(self) -> None:
-        """上下文精简与工具侧门禁分离：没读规则也照样列出门禁。"""
+        """上下文规划只做文档导航，不产生执行门禁。"""
         payload = cplan.plan(entry="continue-research", preset_id="research-loop")
-        self.assertIn("state_check.py", payload["gates_remaining"])
-        self.assertIn("domain_profile.py", payload["gates_remaining"])
+        self.assertNotIn("gates_remaining", payload)
+
 
     def test_section_scoped_requirement_loads_only_that_section(self) -> None:
         payload = cplan.plan(entry="continue-research", preset_id="research-recovery")
@@ -313,10 +314,10 @@ class TestContextPlanner(unittest.TestCase):
         payload["required"][0] = dict(payload["required"][0],
                                       section_query="不存在的章节标题")
         executed = cplan.execute(payload)
-        self.assertFalse(executed["can_proceed"],
-                         "章节查询未命中时不得悄悄加载整份文件")
+        self.assertTrue(executed["can_proceed"], "章节未命中只报告缺失，不阻塞科研")
         self.assertTrue(any("section query" in item["reason"]
-                            for item in executed["blocked_missing"]))
+                            for item in executed["missing"]))
+
 
 
 class TestSubagentContext(unittest.TestCase):
@@ -584,73 +585,51 @@ class TestRouterConsumesThePlan(unittest.TestCase):
     def test_real_entry_carries_an_executed_plan(self) -> None:
         import preset_router as pr
         payload, _, code = pr.run_preset("research-recovery", self.state_path)
-        # 本用例钉的是五环里的 Runtime Entry → Consumer：真实入口必须产出并执行计划。
-        # handler 自己的结局（OK / HOLD / BLOCKED）由科研语境决定，不在这里替它判定。
         self.assertNotEqual(code, pr.EXIT_ERROR, "真实入口没有跑起来")
-        plan = payload.get("context_plan")
-        self.assertIsNotNone(plan, "run_preset 没有消费上下文计划")
-        self.assertEqual(plan["status"], "PASS")
-        self.assertTrue(plan["advisory"], "v3.0 的上下文计划是 advisory")
-        self.assertTrue(plan["plan_digest"])
-        self.assertTrue(plan["loaded"], "计划没有被执行（loaded 为空）")
-        self.assertIn("SKILL.md", plan["loaded"])
-        self.assertGreater(plan["not_loaded_count"], 0, "未列出「为什么没加载其他」")
-        self.assertTrue(plan["gates_remaining"], "计划没有声明剩余门禁")
+        # v3.0：普通科研调用不自动构造完整上下文计划；context planner 是按需工具。
+        self.assertEqual((payload.get("context_plan") or {}).get("status"), "SKIPPED")
+
 
     def test_the_plan_path_is_the_one_that_loads(self) -> None:
-        """走真实入口时也必须经过章节级加载，而不是退化成整份读取。"""
-        import preset_router as pr
-        payload, _, _ = pr.run_preset("research-recovery", self.state_path)
-        loaded = payload["context_plan"]["loaded"]
+        """context planner 是按需工具：显式调用时仍走章节级加载。"""
+        import context_planner as cplan
+        payload = cplan.plan(entry="continue-research", preset_id="research-recovery",
+                             authorization="read_only")
+        loaded = cplan.execute(payload)["loaded_paths"]
         sectioned = [path for path in loaded if "#" in path]
-        self.assertTrue(sectioned, "真实入口没有走章节级加载")
+        self.assertTrue(sectioned, "按需调用时应仍能走章节级加载")
         self.assertLessEqual(len(sectioned), 4)
 
-    def test_incomplete_context_is_advisory_not_a_gate(self) -> None:
-        """v3.0 删除了「上下文不完整 ⇒ HOLD」。
 
-        Decision Effect 仍在：缺口进 `context_plan.blocked_missing` 与 `PR12` 诊断，
-        但处理器必须照常运行 —— 缺内部材料不再是否决一个科研步骤的理由（见 SKILL §3.1
-        「不能拦」清单）。旧行为（HOLD + `context_incomplete` + 不执行 handler）即
-        receipt / 门禁式流程，已被 v3.0 删除。
-        """
+    def test_incomplete_context_is_advisory_not_a_gate(self) -> None:
+        """缺失资料只是 advisory；处理器照常运行。"""
         import preset_router as pr
         import context_planner as cplan
         ran: list = []
         original_handler = pr.HANDLERS["research-recovery"]
-        original_execute = cplan.execute
-
-        def fake_execute(plan, **kwargs):
-            out = original_execute(plan, **kwargs)
-            out["can_proceed"] = False
-            out["status"] = "BLOCKED"
-            out["blocked_missing"] = [{"path": "references/missing.md",
-                                       "reason": "probe: 必需上下文缺失"}]
-            return out
 
         def spy(context, apply):
             ran.append(True)
             return original_handler(context, apply)
 
         pr.HANDLERS["research-recovery"] = spy
-        cplan.execute = fake_execute
         try:
-            payload, _, code = pr.run_preset("research-recovery", self.state_path)
+            payload, _, _ = pr.run_preset("research-recovery", self.state_path)
         finally:
             pr.HANDLERS["research-recovery"] = original_handler
-            cplan.execute = original_execute
-
-        self.assertEqual(ran, [True], "v3.0：上下文缺口不得再阻断处理器")
-        self.assertNotEqual(payload["status"], "HOLD", "上下文缺口不得产生 HOLD")
+        self.assertEqual(ran, [True], "上下文缺口不得阻断处理器")
+        self.assertNotEqual(payload["status"], "HOLD")
         self.assertNotEqual(payload.get("hold_reason"), "context_incomplete")
-        plan = payload["context_plan"]
-        self.assertTrue(plan["advisory"], "计划必须被标记为 advisory")
-        self.assertEqual(plan["status"], "ADVISORY")
-        self.assertTrue(plan["blocked_missing"], "缺口必须仍然被报告")
-        advisory = [item for item in payload["diagnostics"] if item["rule"] == "PR12"]
-        self.assertTrue(advisory, "缺口必须留下可诊断的 PR12 记录")
-        self.assertIn("advisory", advisory[0]["detail"])
-        self.assertIn("未阻断", advisory[0]["detail"])
+
+        planned = cplan.plan(entry="continue-research", preset_id="research-recovery")
+        planned["required"].append({"path": "references/missing.md", "doc": "references/missing.md",
+                                    "layer": "L1", "kind": "document", "reason": "probe",
+                                    "exists": False, "chars": 0, "bytes": 0, "digest": None,
+                                    "full_chars": 0})
+        executed = cplan.execute(planned)
+        self.assertTrue(executed["can_proceed"], "缺资料不得阻塞科研")
+        self.assertTrue(executed["missing"], "缺口必须仍然被报告")
+
 
     def test_authorisation_is_never_upgraded(self) -> None:
         import preset_router as pr

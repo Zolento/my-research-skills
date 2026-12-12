@@ -1,12 +1,12 @@
 # Preset: `loop-health-check` — Loop 健康检查 / Research Loop Health Check
 
-> 提供版协议正文（逐字保留）+ 本仓库的机器可校验章节。加载时先读 `shared-contract.md`与选中的**这一个** Preset，不要一次注入全部 16 份。
+> 本文件描述一种独立的科研能力。它不授予执行权限，也不是编排系统。加载时先读 `shared-contract.md` 与本 Preset，不一次注入全部预设。
 
 | 字段 | 值 |
 |---|---|
 | preset id | `loop-health-check` |
 | 顶层入口 | `continue-research` |
-| 执行方式 | 直接运行（无需授权）|
+| 操作性质 | 在用户既有授权内使用科研能力（不产生新的执行许可）|
 | registry trigger | `event_or_manual` |
 | 分组 / 优先级 | `recovery` / 60（越小越优先）|
 | 协议来源 | 提供版 `presets/loop-health-check.md` 正文 + 本仓库 9 节契约 |
@@ -17,7 +17,7 @@
 
 - 中文意图：只读体检：伪进展、重复行为、搜索停滞、预算与投影一致性，给出健康结论与建议
 - English intent: read-only health report over pseudo-progress, repetition, stagnation and drift
-- 入口 `continue-research`；执行无需授权；共同约束见 [shared-contract.md](../shared-contract.md)。
+- 入口 `continue-research`；共同约束见 [shared-contract.md](../shared-contract.md)。
 
 ## 2. 触发条件
 
@@ -57,7 +57,7 @@
 
 ## 6. 执行步骤
 
-**提供版执行协议（逐字）：**
+**执行协议：**
 
 1. 从真实 action/evidence 日志检视重复动作、失败恢复次数、科学有效结果、机制预测、state delta、决策 delta 与实际资源消耗。
 2. 区分科学无突破但实验有效、执行故障、伪进展（新增文档但无新证据）和正常探索。
@@ -75,7 +75,7 @@
 
 ## 7. 输出契约
 
-**提供版产出（逐字）：**
+**产出：**
 
 简短健康状态、触发证据、被推荐动作与是否已派遣、暂停/继续条件；不把代理自评作为核心度量。
 
@@ -91,15 +91,15 @@
 - 允许写入：
   - 体检报告
 - canonical `research-state.json`：不写 canonical。
-- 恢复动作记录到 `cognition/recovery-log.jsonl`；策略决策记录到 `scheduler.strategy_decisions[]`（皆为控制平面/遥测，不是科学事实）。
+- 不默认写恢复日志或调度遥测；需要时按实际科研需要生成，缺失不构成阻塞。
 
 ## 9. 停止、失败与恢复
 
-**提供版边界与退出（逐字）：**
+**边界与退出：**
 
 （提供版未给出边界）
 
 - 机器可读停止条件：
   - 报告输出即停
-- 失败处理：无法继续时 `HOLD`（退出码 4）并说明 `hold_reason`；不重复检查、不放宽科学判据。
+- 失败处理：该专项操作无法完成时如实报告原因；不阻塞无关科研，不放宽科学判据。
 - 恢复条件：状态变化后可再次尝试；同一失败连续多次没有新信息时，建议重新设计而不是继续重试

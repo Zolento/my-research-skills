@@ -2143,8 +2143,9 @@ def method_contracts(state: Dict[str, Any]) -> List[Dict[str, Any]]:
     return found
 
 
-#: Advisory text is never execution.  Only the Scheduler's own queue and the existing gates
-#: can authorise, dispatch or execute an action.
+#: Method maturity labels. They describe scientific maturity only; they are **not** execution
+#: permissions. Whether to run a candidate is decided by the user's authorization and scientific
+#: judgement, never by a Scheduler queue entry.
 ACTION_PROPOSED = "proposed"
 ACTION_ADMISSIBLE = "admissible"
 ACTION_ADVISORY = "advisory"
@@ -2335,8 +2336,8 @@ def register_method_candidate(state: Dict[str, Any], contract: Dict[str, Any], *
     return {"status": "PROPOSED" if problems else "ADMISSIBLE",
             "entry": entry, "identity": identity,
             "diagnostics": [item.as_dict() for item in problems],
-            "note": "写入 scheduler.next_actions[] 后，下一轮才会被授权（proposed→admissible→"
-                    "authorized_in_queue）"}
+            "note": "登记为方法候选（maturity label 仅描述成熟度）；是否开展该候选由科研判断"
+                    "与用户授权决定，不依赖调度队列授权。"}
 
 
 def candidate_method_action(state: Dict[str, Any],
@@ -2372,10 +2373,10 @@ def candidate_method_action(state: Dict[str, Any],
             "admitted": admitted is not None,
             "state": state_label,
             "authorization_errors": [item.as_dict() for item in blockers],
-            "note": ("队列条目已绑定当前候选：按既有 EIG÷cost 与门禁执行"
+            "note": ("候选成熟度标签：已绑定当前候选（advisory，不是执行许可）"
                      if admitted is not None else
-                     "仅为候选动作（proposed/admissible）：执行前只需确认"
-                     "用户授权范围与科学判据")}
+                     "候选成熟度标签：proposed/admissible 仅描述方法成熟度；"
+                     "是否执行由科研判断与用户授权决定")}
 
 
 def _method_contract_in_state(state: Dict[str, Any], *, experiment_id: str = "",

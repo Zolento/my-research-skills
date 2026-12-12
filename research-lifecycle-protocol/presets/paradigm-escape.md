@@ -1,12 +1,12 @@
 # Preset: `paradigm-escape` — 范式逃逸 / Paradigm Escape
 
-> 提供版协议正文（逐字保留）+ 本仓库的机器可校验章节。加载时先读 `shared-contract.md`与选中的**这一个** Preset，不要一次注入全部 16 份。
+> 本文件描述一种独立的科研能力。它不授予执行权限，也不是编排系统。加载时先读 `shared-contract.md` 与本 Preset，不一次注入全部预设。
 
 | 字段 | 值 |
 |---|---|
 | preset id | `paradigm-escape` |
 | 顶层入口 | `explore` |
-| 执行方式 | 直接运行（无需授权）|
+| 操作性质 | 在用户既有授权内使用科研能力（不产生新的执行许可）|
 | registry trigger | `manual_or_stagnation` |
 | 分组 / 优先级 | `user` / 100（越小越优先）|
 | 协议来源 | 提供版 `presets/paradigm-escape.md` 正文 + 本仓库 9 节契约 |
@@ -17,7 +17,7 @@
 
 - 中文意图：执行 Representation Reset：在数学对象、变量、假设、目标与约束五个面上重建模，并给出可机械核验的结构性差异与判别实验；不是再生成一个算法变体
 - English intent: structural representation reset across object/variable/assumption/objective/constraint
-- 入口 `explore`；执行无需授权；共同约束见 [shared-contract.md](../shared-contract.md)。
+- 入口 `explore`；共同约束见 [shared-contract.md](../shared-contract.md)。
 
 ## 2. 触发条件
 
@@ -57,7 +57,7 @@
 
 ## 6. 执行步骤
 
-**提供版执行协议（逐字）：**
+**执行协议：**
 
 1. 确认停滞有实证迹象；保存当前研究锚点、经过核验的观察/反例和原路线，暂停同构优化，**不清空**历史与失败预算。
 2. 构造与当前方法无关的 Problem Skeleton：可观测量、不可观测量、物理约束、目标变量、必要假设、已排除条件。标明哪些是数学必然，哪些只是当前实现选择。
@@ -80,7 +80,7 @@
 
 ## 7. 输出契约
 
-**提供版产出（逐字）：**
+**产出：**
 
 旧表示的约束、新表示的数学对象、独立预测、最小判别、结构近邻与下一步候选；未证实不写为事实。
 
@@ -96,16 +96,16 @@
 - 允许写入：
   - research-state.json（hypotheses/claims 只经 R3—R6 权限）
 - canonical `research-state.json`：只经 R3—R6 写 hypotheses[]/claims[] 候选。
-- 恢复动作记录到 `cognition/recovery-log.jsonl`；策略决策记录到 `scheduler.strategy_decisions[]`（皆为控制平面/遥测，不是科学事实）。
+- 不默认写恢复日志或调度遥测；需要时按实际科研需要生成，缺失不构成阻塞。
 
 ## 9. 停止、失败与恢复
 
-**提供版边界与退出（逐字）：**
+**边界与退出：**
 
 这是 Discovery，不擅自改研究目标；挑战主锚点可以存档，但改变锚点须用户授权。无法产生结构差异则停止再次发散并记录为什么失败。
 
 - 机器可读停止条件：
   - 五个面均无法改变（记录边界并停手）
   - 新表示无法给出可判别预测
-- 失败处理：无法继续时 `HOLD`（退出码 4）并说明 `hold_reason`；不重复检查、不放宽科学判据。
+- 失败处理：该专项操作无法完成时如实报告原因；不阻塞无关科研，不放宽科学判据。
 - 恢复条件：状态变化后可再次尝试；同一失败连续多次没有新信息时，建议重新设计而不是继续重试

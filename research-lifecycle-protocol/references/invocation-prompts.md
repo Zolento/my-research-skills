@@ -154,16 +154,15 @@ Insight 的简洁方法；相比最简单的替代方案为何必要）、**Evid
 
 执行请求下，在已授权范围内循环：
 
-1. 核对 state、scheduler 与最新实验产物。记录尚未核实的差异。
-   先做 operational reconciliation：A 类投影按需刷新；scheduler 过期则不得使用其
-   `next_actions`；终态实验缺 outcome 分析时只提示，不阻塞。
-2. 读认知记忆 `cognition/context-brief.md`（默认路径，无需用户指定）：
-   恢复机制、未解异常、未收口竞争、禁止重复方向与上一轮决策。
+1. 核对 canonical state 与最新实验产物。记录尚未核实的差异。Scheduler 与认知投影是
+   可选辅助；过期遥测不使用其 `next_actions`，终态实验缺 outcome 分析时只提示，不阻塞。
+2. 按需读取认知记忆或研究文档，恢复机制、未解异常、未收口竞争、禁止重复方向与上一轮决策。
+   没有 `context-brief.md` 不构成阻塞。
 3. 按当前 state 与尚未解决的不确定性选择下一个动作。
 4. 执行动作，核验产物，按 R10 / R11 的路径回写 state。
    证据不足就说明缺什么，不得从日志现编 outcome。
-5. 用新增证据重选动作；收尾时重建认知记忆
-   （`python3 scripts/cognition.py build --state <state.json>`，并让 `check` 退出 0）。
+5. 用新增证据重选动作；需要认知投影时再按需重建
+   （`python3 scripts/cognition.py build --state <state.json>`），缺失或损坏不阻塞科研。
    已有授权不因跨越阶段而失效。
 6. 按 [scientific-communication-policy.md](scientific-communication-policy.md) 汇报：
    先科学结论与下一步决定，操作细节只保留影响判断的部分。

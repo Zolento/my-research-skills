@@ -2126,16 +2126,26 @@ def state_fingerprint(path: Path) -> str:
 # Operations
 # ---------------------------------------------------------------------------
 
-def load_scheduler(path: Path) -> Optional[Dict[str, Any]]:
-    """Read scheduler telemetry. Absent is legal; unparseable is an environment error."""
+def load_scheduler(path: Path, *, strict: bool = True) -> Optional[Dict[str, Any]]:
+    """Read scheduler telemetry.
+
+    In ordinary research context the scheduler is an *optional* auxiliary input: absence,
+    invalid JSON, invalid UTF-8 or a non-object root all mean "telemetry unavailable" and
+    must not stop unrelated cognition or research. Pass ``strict=True`` only when the user
+    explicitly asked to diagnose that scheduler file and a parse error should be surfaced.
+    """
     if not path.exists():
         return None
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, UnicodeDecodeError) as exc:
-        raise CognitionError(f"scheduler is not valid JSON: {path} ({exc})") from exc
+        if strict:
+            raise CognitionError(f"scheduler is not valid JSON: {path} ({exc})") from exc
+        return None
     if not isinstance(payload, dict):
-        raise CognitionError(f"scheduler root must be an object: {path}")
+        if strict:
+            raise CognitionError(f"scheduler root must be an object: {path}")
+        return None
     return payload
 
 
@@ -2156,9 +2166,15 @@ def projection_inputs(
     """
     import prediction_compare as pc
     cognition_dir = route_dir / COGNITION_DIRNAME
-    cards, _ = load_insight_cards(cognition_dir / INSIGHT_CARDS_NAME)
-    scheduler = load_scheduler(route_dir / SCHEDULER_NAME)
-    audits, _ = pc.load_audits(state, route_dir)
+    try:
+        cards, _ = load_insight_cards(cognition_dir / INSIGHT_CARDS_NAME)
+    except (CognitionError, OSError, ValueError):
+        cards = []
+    scheduler = load_scheduler(route_dir / SCHEDULER_NAME, strict=False)
+    try:
+        audits, _ = pc.load_audits(state, route_dir)
+    except (OSError, ValueError, CognitionError):
+        audits = {}
     return cards, scheduler, audits
 
 
@@ -2166,10 +2182,10 @@ def _load_inputs(state_path: Path, cognition_dir: Path):
     """Everything the index builder needs, read once so `build` and `check` agree."""
     state = load_state(state_path)
     revisions, parse_diagnostics = load_revisions(cognition_dir / REVISIONS_NAME)
-    cards, card_diagnostics = load_insight_cards(cognition_dir / INSIGHT_CARDS_NAME)
-    scheduler = load_scheduler(state_path.parent / SCHEDULER_NAME)
-    _, _, audits = projection_inputs(state, state_path.parent)
-    return state, revisions, parse_diagnostics + card_diagnostics, cards, scheduler, audits
+    # cards / scheduler / audits are optional auxiliary inputs; projection_inputs reads them
+    # tolerantly so a corrupt scheduler or audit artifact cannot break a rebuild.
+    cards, scheduler, audits = projection_inputs(state, state_path.parent)
+    return state, revisions, parse_diagnostics, cards, scheduler, audits
 
 
 def op_build(state_path: Path, cognition_dir: Path) -> int:

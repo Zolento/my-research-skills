@@ -1,6 +1,10 @@
 # Research Preset Library 与 Intent Router（`PR1`—`PR10`）
 
 > **结论：用户说人话，Router 选协议；Loop 看机器可读信号选恢复协议；自进化必须改变下一轮真实动作选择。**
+>
+> **v3.0 定位：** Preset 只是科研能力建议与组合，**不授予执行权限**，不是实验启动入口，也不是
+> 所有科研活动的编排系统。`execution_scope` / 权限层只描述操作性质。`scheduler.autonomous_loop`
+> 授权、冷却与 `max_attempts` HOLD 属于已废弃控制平面，仅作历史说明，不得作为执行或阻塞依据。
 
 **为什么需要它：** 四个语义入口（`start-project` / `continue-research` / `explore` / `audit`）解决
 "从哪进"，但没有解决"进去以后按哪套协议做"。预设是**入口内部已经排练过的协议**，不是新入口、
@@ -16,9 +20,9 @@
    （`IC1`—`IC6`）全部照旧；预设只能**调用**它们。
 4. **不得无限重启同一实验**。同一失败在上一轮处置后仍失败，就停手交人，不重复刷新。
 5. **工程故障 ≠ 科学否证**：`ENGINEERING_FAILURE_KINDS` 只用于路由与修复，永不写假设状态。
-6. **处理器失败即 HOLD**：Preset 处理器无法完成（`CognitionError` / `OSError`）时返回
-   `HOLD` + `PR10` 诊断，**不重试、不放松科学判定、不把工程故障写成科学否证**；调用方看到状态
-   而不是 traceback。编程错误与不可恢复错误（如 `ValueError` / `MemoryError`）仍然抛出。
+6. **处理器失败局部化**：Preset 处理器无法完成（`CognitionError` / `OSError`）时，该次操作
+   如实报告并给出诊断，**不阻塞无关科研、不放松科学判定、不把工程故障写成科学否证**。
+   编程错误与不可恢复错误（如 `ValueError` / `MemoryError`）仍然抛出。
 7. **只读预设不写 canonical**：`run` 结束会逐字节比对 canonical 摘要（违反即 `PR9` + `BLOCKED`）。
 
 ## 2. 十六个预设（`preset-registry.json` 为元数据来源）
@@ -27,7 +31,7 @@
 **选中的那一个** `presets/<id>.md` → 必要 references。`shared-contract.md` 是所有预设的共同约束
 （权威、权限、证据、记忆、回报格式），**不要一次注入 16 份协议**。
 
-| preset | 名称 | 入口 | 执行授权 | 权限层 | registry trigger | 分组 |
+| preset | 名称 | 入口 | 操作性质（描述） | 安全边界 | registry trigger | 分组 |
 |---|---|---|---|---|---|---|
 | `research-loop` | 自主科研闭环 | `continue-research` | `execute` | execute | `manual` | user |
 | `paradigm-escape` | 范式逃逸 | `explore` | `discover_only` | discovery | `manual_or_stagnation` | user |
@@ -46,8 +50,8 @@
 | `hypothesis-rebalance` | 假设组合再平衡 | `explore` | `portfolio` | strategy | `manual_or_scheduled` | evolution |
 | `discovery-replay` | 发现能力回放评估 | `continue-research` | `evaluation_only` | read_only | `manual_or_scheduled` | evolution |
 
-**执行授权 vs 权限层。** 授权标签来自提供版 registry（每个标签说明这个协议实际能做什么）；权限层是
-本仓库冻结的安全分级，用于"歧义取最小授权""只读不升级"等硬规则：
+**操作性质 vs 安全边界（仅描述，不授予执行权限）。** 标签说明这个协议实际做什么；安全边界用于
+“歧义取最窄操作”“只读不升级”等判断：
 
 | 权限层 | 授权标签 | 能做什么 |
 |---|---|---|
@@ -56,7 +60,7 @@
 | `read_only` | `audit` | 普通审查**默认只读**；`assurance[]` 只在显式请求时由 R7 写回 |
 | `advisory` | `plan` / `decision_only` | 产出计划与决策；不改 canonical 科学状态 |
 | `discovery` | `discover_only` / `evidence_repair` | 候选经 R3—R6；证据修复只经 R10/R11 |
-| `strategy` | `strategy_update` / `portfolio` | 只写既有授权的策略记忆与遥测 |
+| `strategy` | `strategy_update` / `portfolio` | 只写可选的策略记忆与遥测 |
 | `execute` | `execute` | 按既有 R 阶段执行实验，结论走科学判定 |
 
 `SCOPE_CANONICAL` 逐标签写明对 canonical state 的写权限；`run` 结束会逐字节比对 canonical 摘要，
@@ -101,35 +105,25 @@
 环境不调用它时只有推荐（`shared-contract.md` §7：没有监听/派遣能力时必须输出
 `recommendation_only` / `blocked`）。
 
-| 触发模式 | 谁可以进入 | 行为 |
-|---|---|---|
-| `recover`（分组 B/C） | 事件类 registry trigger | 通过守卫即 `RECOVER`，`requires_confirmation` 按权限层决定 |
-| `recommend`（分组 A 中权限层 ≥ discovery 者，且**未授权**） | 仅推荐 | 候选带 `recommended_only: true`，**永不自动选中** |
-| `recover` + `controlled`（已授权 Loop 内的受控 Discovery） | 需要 `scheduler.autonomous_loop` 授权 | 只在授权覆盖的权限层内触发；`discovery_only` **不覆盖** execute，故不会自动启动 GPU 或执行实验 |
+| 触发模式 | 行为 |
+|---|---|
+| `recover` | 只给恢复建议；不自动执行实验 |
+| `recommend` | 仅推荐，候选永不自动选中 |
+| `controlled`（历史概念） | **已废弃**：无需 Scheduler 授权；任何触发都只产生建议，不自动启动 GPU 或执行实验 |
 
 **防死循环（三条硬规则）：**
 
 | 机制 | 规则 |
 |---|---|
-| 同快照 | 相同 `(state_version, preset_id, signal_fingerprint)` 只允许一次 → `already_attempted_at_this_snapshot` |
-| 冷却 | 距上次执行 < `cooldown_rounds` 且指纹未变 → `cooldown_active` |
-| 上限 | 同一指纹累计达 `max_attempts` → `attempt_limit_reached`，`HOLD` 交人裁决 |
+| 同快照 | 相同事件指纹只建议一次 → 防止程序重复写入同一事件（不限制科研重试） |
+| 冷却 | 仅防程序递归重入（不限制科研重试次数） |
+| 上限 | `max_attempts` 仅用于辅助程序幂等；**不再产生 HOLD，也不禁止继续实验** |
 
-### 5.1 Loop 授权（`scheduler.autonomous_loop`）
+### 5.1 Loop 触发（历史 `scheduler.autonomous_loop` 已废弃）
 
-用户决定：**Paradigm Escape 允许在已授权的 Autonomous Research Loop 中由真实停滞信号自动触发受控
-Discovery；Scientific Replanning 允许自动生成/调整计划（只影响合法动作排序）。** 实现方式：
-
-```sh
-python3 scripts/preset_router.py authorize --state <S> --scope discovery_only   # 授权
-python3 scripts/preset_router.py authorize --state <S> --revoke                 # 撤销
-```
-
-- 授权记录写在 **scheduler 遥测**（`autonomous_loop`），不在 canonical state；`discovery_only`
-  只覆盖 `discovery` 权限层，`strategy` 覆盖 discovery+strategy，`full` 才覆盖 execute。
-- 未授权时：`paradigm-escape` 只有 `recommended_only`；`scientific-replanning`（advisory）可直接自动生成计划。
-- 无论是否授权：不得自动启动 GPU、不得改研究主锚点、不得绕过 R8/R9.O/R10/R11 的科学判定；
-  审查（`research-audit`）默认只读，写 `assurance[]` 必须显式经 R7 写回流程。
+`paradigm-escape` 与 `scientific-replanning` 都可以由真实科研信号**建议**触发，但都只产生建议，
+不自动启动实验，也不需要 Scheduler 授权记录。无论是否触发：不得自动启动 GPU、不得改研究主锚点、
+不得绕过真实的科学判定；审查（`research-audit`）默认只读，写 `assurance[]` 需显式经 R7 写回流程。
 
 记录写在 `cognition/recovery-log.jsonl`（控制平面）。该文件与 `.execution/policy.json` 均不在恢复
 路径的写入范围内（有测试逐字节校验，控制平面不被恢复路径改写）。
