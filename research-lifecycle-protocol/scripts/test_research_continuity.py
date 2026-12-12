@@ -172,20 +172,14 @@ class TestLoopLevelWiring(ContinuityCase):
     def test_the_loop_classifies_a_normal_state_as_research_resume(self):
         step = pr._loop_step(self.ctx())
         self.assertIn("Research Resume", step["resume_decision"]["route"])
-        self.assertFalse(step.get("hold_reason") == "cold_handoff_required")
+        self.assertIsNone(step.get("hold_reason"))
 
-    def test_the_loop_reports_an_unhanded_legacy_route_instead_of_pretending_it_resumed(self):
-        """v3.0：Loop 不再 HOLD，但接管缺口必须在出口被点名，且不得伪造接管记录。
-
-        旧实现用 `step == "HOLD"` 停下整个 Loop；v3.0 删除了 loop 的 hold 机制，改由
-        `resume_decision` 与 note 承载同一件事。科学的约束没有放松：历史路线在真正接管
-        之前不得被当成正常的 Research Resume，也不得顺手写一份 handoff 记录。
-        """
+    def test_a_legacy_history_still_resumes_without_a_handoff_record(self):
+        """有历史但没有 handoff 记录：直接 Research Resume，且不得伪造接管记录。"""
         history = self.route / "history"
         history.mkdir(parents=True, exist_ok=True)
         (history / "0001.json").write_text(json.dumps({"state_version": 1}), encoding="utf-8")
         step = pr._loop_step(self.ctx())
-        # v3.0：有历史但没有 handoff 记录 ≠ 需要 Cold Handoff；直接 Research Resume。
         self.assertIn("Research Resume", step["resume_decision"]["route"])
         self.assertTrue(step["resume_decision"]["bootstrap_forbidden"])
         self.assertIsNone(step["resume_decision"]["handoff_record"])
@@ -204,7 +198,6 @@ class TestLoopLevelWiring(ContinuityCase):
         (cognition_dir / lh.HANDOFF_NAME).write_text(json.dumps({"_schema": lh.SCHEMA_HANDOFF}),
                                                      encoding="utf-8")
         step = pr._loop_step(self.ctx())
-        self.assertNotEqual(step.get("hold_reason"), "cold_handoff_required")
         self.assertIn("Research Resume", step["resume_decision"]["route"])
         self.assertEqual(step["phase"], "I2M")
 

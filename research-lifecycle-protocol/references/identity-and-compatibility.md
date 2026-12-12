@@ -12,7 +12,7 @@
 
 升级 Skill 不改变既有项目的运行位置，也不触发重新 Bootstrap。只有旧根时
 `resolve_runtime_root()` 直接返回旧根（`is_legacy: true`）。读取、写入、认知投影、
-STATUS、实验登记与 Cold Handoff 都在旧根里照常工作。旧证据、哈希链与冻结预注册中的
+STATUS、实验登记与按需迁移工具都在旧根里照常工作。旧证据、哈希链与冻结预注册中的
 旧路径原样保留。
 
 **同一项目不得同时存在两个控制根。** 两者并存是真实歧义（`AMBIGUOUS_STORAGE_ROOT`），
@@ -243,7 +243,7 @@ npx skills add "Zolento/my-research-skills#research-lifecycle-protocol/dev@resea
 
 仅仅因为 Skill 改名，不构成修改协议命名空间或运行目录的理由。
 
-## Cold Handoff 与 Research Resume 的入口分类
+## Research Resume 与按需迁移的入口分类
 
 > 以下内容自 v2.2.0 起从 `SKILL.md` 的 L0 常驻核心迁出，本节为该规则的**权威落点**。
 > L0 只保留可判定的短约束与本节指针。来源：`SKILL.md` §0.31。
@@ -252,7 +252,7 @@ npx skills add "Zolento/my-research-skills#research-lifecycle-protocol/dev@resea
 | 场景 | 操作 | 说明 |
 |---|---|---|
 | 无 canonical state | Bootstrap | 按 §0.3 执行 |
-| 用户主动请求迁移，或出现真实结构损坏/控制根歧义 | **Cold Handoff**（`legacy_handoff.py take`）| 按需一次性维护：兼容性审计、投影重建、接管报告、可回滚；**不伪造预注册**，canonical state 无损。仅有历史或缺少 handoff 记录**不**触发 |
+| 用户主动请求迁移，或出现真实结构损坏/控制根歧义 | **按需迁移工具**（`legacy_handoff.py take`）| 按需一次性维护：兼容性审计、投影重建、报告、可回滚；**不伪造预注册**，canonical state 无损。它不是续研出口；仅有历史或缺少 handoff 记录**不**触发 |
 | 已有有效 state（含 `/loop` 每轮唤醒、`continue-research`、会话恢复、上下文压缩后重载）| **Research Resume** | 直接读 canonical state 与当前任务需要的文档/结果，继续未完成的科研行动；认知投影与 Scheduler 可选 |
 | state 不可读 / 真实证据异常 | Recover / HOLD | 走既有恢复链，**不得**通过重建 state 绕过 |
 **已有 `research-state.json` ≠ 需要完整接管**；`state_version` 增长、缺少派生报告都**不**构成重新

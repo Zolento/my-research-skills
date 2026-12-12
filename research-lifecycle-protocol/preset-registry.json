@@ -149,18 +149,6 @@
             "load": [
               "SKILL.md"
             ]
-          },
-          {
-            "when": "cold_handoff",
-            "load": [
-              "references/legacy-handoff.md"
-            ]
-          },
-          {
-            "when": "storage_migration_required",
-            "load": [
-              "references/identity-and-compatibility.md"
-            ]
           }
         ],
         "deep_references": [
@@ -814,18 +802,6 @@
           "when": "existing_assets",
           "load": [
             "references/project-intake.md"
-          ]
-        },
-        {
-          "when": "cold_handoff",
-          "load": [
-            "references/legacy-handoff.md"
-          ]
-        },
-        {
-          "when": "storage_migration_required",
-          "load": [
-            "references/identity-and-compatibility.md"
           ]
         }
       ],

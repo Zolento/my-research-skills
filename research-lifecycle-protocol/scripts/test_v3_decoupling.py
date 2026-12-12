@@ -113,9 +113,10 @@ class TestContextPlannerNavigation(DecouplingBase):
                                     "kind": "document", "reason": "probe", "exists": False,
                                     "chars": 0, "bytes": 0, "digest": None, "full_chars": 0})
         executed = cplan.execute(payload)
-        self.assertTrue(executed["can_proceed"])
         self.assertTrue(executed["missing"])
-        self.assertNotIn("gates_remaining", executed)
+        for gone in ("can_proceed", "gates_remaining", "budget", "plan_digest",
+                     "blocked_missing", "authorization"):
+            self.assertNotIn(gone, executed)
 
 
 if __name__ == "__main__":

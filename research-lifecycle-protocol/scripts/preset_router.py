@@ -2952,15 +2952,6 @@ def inspect(preset_id: str, root: Optional[Path] = None) -> Dict[str, Any]:
 #: 权限档 → Context Planner 的授权等级。只有真正的 `execute` 档才给 `execute`；
 #: 探索 / 策略 / 建议档一律降为 `advisory`。上下文计划**不授予**任何权限，
 #: 这里只把 Router 已判定的档位翻译成 Planner 的词汇。
-def _authorisation_for(scope: Any) -> str:
-    privilege = scope_privilege(scope)
-    if privilege == "execute":
-        return "execute"
-    if privilege in ("read_only", "derived"):
-        return "read_only"
-    return "advisory"
-
-
 def _declared_domain(route_dir: Any) -> Optional[str]:
     """读路线/控制根是否显式声明了领域协议。声明不唯一时返回 None（不猜）。"""
     if not route_dir:
@@ -2983,12 +2974,11 @@ def _declared_domain(route_dir: Any) -> Optional[str]:
 
 def context_gate(preset: Dict[str, Any], context: Dict[str, Any],
                  *, root: Optional[Path] = None) -> Optional[Dict[str, Any]]:
-    """Generate and execute the context plan for one real call — **advisory only** (v3.0).
+    """Generate and execute a navigation-only document plan for one real call.
 
-    This is still the production consumer of `context_planner`, and the plan still reports
-    missing material, loaded sections and remaining checks. It is no longer an approval gate:
-    ``can_proceed`` is always True, and a missing document becomes a note the caller can read
-    instead of a hold that stops the handler.
+    This is the production consumer of `context_planner`. It reports missing material,
+    loaded sections and referenced documents. It carries no permission, gate or budget
+    fields: a broken planner or a missing document is a note, never a hold.
     """
     try:
         import context_planner as cplan
@@ -2998,43 +2988,33 @@ def context_gate(preset: Dict[str, Any], context: Dict[str, Any],
         payload = cplan.plan(
             entry=preset.get("entry") or "",
             preset_id=preset.get("preset_id") or preset.get("id"),
-            authorization=_authorisation_for(preset.get("execution_scope")),
             domain=_declared_domain(context.get("route_dir")),
             root=root,
         )
         executed = cplan.execute(payload, root=root)
     except (OSError, UnicodeDecodeError, ValueError) as exc:
-        # A broken planner is reported honestly, but it cannot stop the science handler.
-        return {"status": "ADVISORY", "can_proceed": True, "advisory": True,
-                "blocked_missing": [{"path": "-",
-                                     "reason": f"context_planner unavailable: {exc}"}],
-                "loaded": [], "required": [], "budget": {}, "gates_remaining": [],
-                "plan_digest": None}
-    executed["can_proceed"] = True
+        return {"status": "ADVISORY", "advisory": True, "mode": "navigation",
+                "missing": [{"path": "-", "reason": f"context_planner unavailable: {exc}"}],
+                "loaded": [], "required": []}
     executed["advisory"] = True
-    if executed.get("blocked_missing"):
+    if executed.get("missing"):
         executed["status"] = "ADVISORY"
     return executed
 
 
-#: 只把计划里**影响决策**的字段随 payload 返回，避免把整份计划塞进每一次调用。
+#: 只把计划里**影响阅读**的字段随 payload 返回，不携带任何权限、门禁或预算语义。
 def summarise_plan(payload: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     if not payload:
         return {"status": "SKIPPED"}
     return {
         "status": payload.get("status"),
-        "can_proceed": payload.get("can_proceed"),
         "advisory": payload.get("advisory", False),
-        "plan_digest": payload.get("plan_digest"),
-        "authorization": payload.get("authorization"),
+        "mode": payload.get("mode", "navigation"),
         "domain": payload.get("domain"),
         "required": [item.get("path") for item in payload.get("required") or []],
         "loaded": payload.get("loaded_paths") or [],
         "loaded_chars": payload.get("loaded_chars"),
-        "blocked_missing": payload.get("blocked_missing") or [],
-        "budget": {key: (payload.get("budget") or {}).get(key)
-                   for key in ("over_budget", "uncovered")},
-        "gates_remaining": payload.get("gates_remaining") or [],
+        "missing": payload.get("missing") or [],
         "not_loaded_count": len(payload.get("not_loaded") or []),
     }
 

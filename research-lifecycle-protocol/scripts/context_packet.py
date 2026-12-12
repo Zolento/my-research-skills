@@ -61,7 +61,7 @@ EXIT_ENV = cg.EXIT_ENV
 
 SKILL_ROOT = Path(__file__).resolve().parent.parent
 
-#: 研究上下文预算（字符）。与协议预算分开，见 `context_planner.BUDGETS`。
+#: 研究上下文预算（字符）。仅为本派生视图的测量参数，不是科研执行预算。
 DEFAULT_RESEARCH_BUDGET = 12_000
 
 #: 任务类型 → 其中哪些字段优先。**只改变排序与篇幅，不改变事实。**

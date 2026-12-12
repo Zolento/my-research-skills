@@ -9,12 +9,10 @@
 > 给定入口、选中的预设、领域与当前任务，哪些文档与章节与此相关，哪些已真正读取，
 > 哪些只是引用，哪些缺失，以及大约需要多少上下文。
 
-`loaded` 只表示**实际读取并返回正文**。`missing` / `referenced` / `available` 只是导航信息，
-**不构成科研阻塞**。缺少某个参考文件时如实报告，由调用方决定是否换来源或继续。
-
-旧版 `required` / `blocked_missing` / `can_proceed` / `gates_remaining` / stage gate 的
-执行许可语义已废弃。为兼容历史 CLI，仍输出 `required`（改称“优先读取”）与
-`blocked_missing`（改称“缺失资料”），但它们**不参与任何科研执行判断**。
+`loaded` 只表示**实际读取并返回正文**。`required` 是“优先读取”，`missing` / `referenced` /
+`available` 只是导航信息，**不构成科研阻塞**。缺少某个参考文件时如实报告，由调用方决定是否
+换来源或继续。旧版 `blocked_missing` / `can_proceed` / `gates_remaining` / `plan_digest` /
+budget / authorization / stage gate 等兼容字段已全部删除，本工具只做文档发现。
 
 Usage
 -----
@@ -57,23 +55,6 @@ LOAD_STATES: Tuple[str, ...] = (
     "loaded", "required", "conditional", "referenced",
     "available", "not_loaded", "missing",
 )
-
-#: 四类预算分开算，只影响“这次加载多少”，不影响科研执行资格。
-BUDGETS: Dict[str, int] = {
-    "protocol_chars": 60_000,
-    "research_chars": 12_000,
-    "evidence_chars": 20_000,
-    "tool_chars": 8_000,
-}
-
-#: 永远不截断的内容类别。超预算时宁可分批，也不静默切掉这些。
-NEVER_TRUNCATE: Tuple[str, ...] = (
-    "安全约束", "权限边界", "冻结条件", "会改变本轮决定的关键反例",
-)
-
-#: 授权等级标签：只用于**报告**，不用于授予权限，也不参与执行判断。
-AUTHORIZATION_LEVELS: Tuple[str, ...] = ("read_only", "advisory", "execute")
-
 
 # ---------------------------------------------------------------------------
 # 注册表与领域
@@ -167,27 +148,19 @@ def plan(
     entry: str,
     preset_id: Optional[str],
     root: Optional[Path] = None,
-    stage: Optional[str] = None,
-    authorization: str = "read_only",
     domain: Optional[str] = None,
     state_version: Optional[int] = None,
-    blockers: Sequence[str] = (),
     conditional_active: Sequence[str] = (),
     domain_slices: Sequence[str] = (),
     include_deep: bool = False,
 ) -> Dict[str, Any]:
     """产出这一轮的文档读取建议。**纯函数**，不写盘。
 
-    `required` 是“优先读取”，缺失只进入 `missing` / `blocked_missing`，不阻塞科研。
-    `stage`、`blockers` 仅为兼容旧 CLI 而保留，只作为提示，不产生门禁。
+    `required` 是“优先读取”，缺失只进入 `missing`，不阻塞科研。
     """
     root = root or SKILL_ROOT
     registry = load_registry(root)
     presets = presets_by_id(registry)
-
-    if authorization not in AUTHORIZATION_LEVELS:
-        return {"status": "FAIL", "schema": SCHEMA_PLAN,
-                "error": f"unknown authorization level: {authorization}"}
 
     problems: List[str] = []
     missing: List[Dict[str, Any]] = []
@@ -316,38 +289,14 @@ def plan(
         seen.add(path)
         not_loaded.append({"path": path, "reason": "本次任务不需要"})
 
-    # 7) 预算：分开计，不静默截断；超预算只是提示分批。
-    protocol_chars = sum(item["chars"] for item in required if item["layer"] in ("L0", "L1"))
-    over_protocol = protocol_chars > BUDGETS["protocol_chars"]
-    uncovered = [item["path"] for item in required] if over_protocol else []
-    budget = {
-        "limits": dict(BUDGETS),
-        "used": {"protocol_chars": protocol_chars, "research_chars": 0,
-                 "evidence_chars": 0, "tool_chars": 0},
-        "over_budget": over_protocol,
-        "uncovered": uncovered,
-        "never_truncate": list(NEVER_TRUNCATE),
-        "policy": ("超预算只建议分批加载，不静默截断，也不影响科研执行资格。"),
-    }
-
-    # 8) 兼容提示：stage/blockers 仅作为上下文提示，不产生门禁。
-    hints: List[str] = []
-    if stage:
-        hints.append(f"stage hint: {stage}")
-    for item in blockers:
-        hints.append(f"context note: {item}")
-
     core = {
         "schema": SCHEMA_PLAN,
         "skill_version": _skill_version(root),
         "entry": entry,
         "preset_id": preset_id,
-        "stage": stage,
-        "authorization": authorization,
         "domain": domain,
         "domain_block": domain_block,
         "state_version": state_version,
-        "blockers": list(blockers),
         "required": required,
         "conditional": conditional,
         "deep_references": deep,
@@ -355,15 +304,9 @@ def plan(
         "loaded": [],
         "referenced": [item["path"] for item in deep],
         "not_loaded": not_loaded,
-        # 兼容字段：现在等价于 missing（缺失资料），不表示科研阻塞。
-        "blocked_missing": missing,
         "missing": missing,
-        "budget": budget,
-        # can_proceed 恒为 True：文档读取从不决定能否开展科研。
-        "can_proceed": True,
         "problems": problems,
-        "hints": hints,
-        "navigation_only": True,
+        "mode": "navigation",
         "state_semantics": {
             "loaded": "已实际读取并返回正文（execute 之后才非空）",
             "required": "本任务优先读取（不是执行前置）",
@@ -374,7 +317,6 @@ def plan(
             "missing": "建议读但当前不可用；如实报告，不阻塞科研",
         },
     }
-    core["plan_digest"] = _digest(json.dumps(core, ensure_ascii=False, sort_keys=True))
     core["status"] = "PASS" if not problems and not missing else "ADVISORY"
     return core
 
@@ -392,8 +334,7 @@ def _skill_version(root: Path) -> Optional[str]:
 # 真正读盘：loaded 才有内容
 # ---------------------------------------------------------------------------
 
-def execute(plan_payload: Dict[str, Any], root: Optional[Path] = None,
-            budget_key: str = "protocol_chars") -> Dict[str, Any]:
+def execute(plan_payload: Dict[str, Any], root: Optional[Path] = None) -> Dict[str, Any]:
     """读 `required` 里的正文，填 `loaded`。缺失项进 `missing`，**不阻塞科研**。"""
     root = root or SKILL_ROOT
     payload = json.loads(json.dumps(plan_payload))
@@ -429,11 +370,7 @@ def execute(plan_payload: Dict[str, Any], root: Optional[Path] = None,
     payload["loaded_chars"] = total
     payload["loaded_paths"] = [item["path"] for item in loaded]
     payload["missing"] = (payload.get("missing") or []) + missing
-    payload["blocked_missing"] = payload["missing"]
     payload["status"] = "PASS" if not missing and not payload.get("problems") else "ADVISORY"
-    used = dict(payload.get("budget", {}).get("used") or {})
-    used[budget_key] = total
-    payload.setdefault("budget", {})["used"] = used
     return payload
 
 
@@ -494,8 +431,7 @@ def check(root: Optional[Path] = None) -> Tuple[bool, List[str]]:
 
     if not problems:
         for preset_id, preset in sorted(presets.items()):
-            payload = plan(entry=preset.get("entry") or "", preset_id=preset_id, root=root,
-                           authorization="read_only")
+            payload = plan(entry=preset.get("entry") or "", preset_id=preset_id, root=root)
             if payload.get("status") == "FAIL":
                 problems.append(f"{preset_id}: 无法生成读取建议 —— {payload.get('error')}")
     return (not problems), problems
@@ -510,10 +446,8 @@ def render_markdown(payload: Dict[str, Any]) -> str:
     lines.append(f"# Context Plan · `{payload.get('preset_id')}`")
     lines.append("")
     lines.append(f"- schema: `{payload.get('schema')}`")
-    lines.append(f"- entry: `{payload.get('entry')}` / authorization: "
-                 f"`{payload.get('authorization')}` / domain: `{payload.get('domain') or '-'}`")
-    lines.append(f"- skill_version: `{payload.get('skill_version')}` / "
-                 f"plan_digest: `{payload.get('plan_digest')}`")
+    lines.append(f"- entry: `{payload.get('entry')}` / domain: `{payload.get('domain') or '-'}`")
+    lines.append(f"- skill_version: `{payload.get('skill_version')}`")
     lines.append(f"- status: `{payload.get('status')}`（文档导航，不构成执行许可）")
     lines.append("")
     lines.append("| 状态 | 路径 | 层 | 字符 | 原因 |")
@@ -539,11 +473,6 @@ def render_markdown(payload: Dict[str, Any]) -> str:
         lines.append("## 缺失资料（如实报告，不阻塞科研）")
         for item in payload["missing"]:
             lines.append(f"- `{item['path']}` —— {item['reason']}")
-    budget = payload.get("budget") or {}
-    lines.append("")
-    lines.append(f"预算：protocol {budget.get('used', {}).get('protocol_chars', 0)} / "
-                 f"{budget.get('limits', {}).get('protocol_chars')} chars，"
-                 f"over_budget={budget.get('over_budget')}")
     return "\n".join(lines) + "\n"
 
 
@@ -562,21 +491,20 @@ def selftest(verbose: bool = False) -> Dict[str, Any]:
     ok, problems = check(root)
     expect("check: registry 依赖声明合法", ok, "；".join(problems[:3]))
 
-    base = plan(entry="continue-research", preset_id="research-loop", root=root,
-                authorization="execute")
+    base = plan(entry="continue-research", preset_id="research-loop", root=root)
     expect("plan: 正常计划 status PASS/ADVISORY", base["status"] in ("PASS", "ADVISORY"))
-    expect("plan: can_proceed 恒为 True（不构成执行许可）", base["can_proceed"] is True)
     expect("plan: L0 恒在", base["required"][0]["path"] == SKILL_DOC_NAME)
     expect("plan: 只含一个预设正文",
           sum(1 for item in base["required"] if item["path"].startswith("presets/")) == 1)
     expect("plan: not_loaded 覆盖其余 15 个预设",
           sum(1 for item in base["not_loaded"] if item["path"].startswith("presets/")) == 15)
     expect("plan: loaded 在 execute 之前为空", base["loaded"] == [])
-    expect("plan: 无 gates_remaining 字段", "gates_remaining" not in base)
-
-    again = plan(entry="continue-research", preset_id="research-loop", root=root,
-                 authorization="execute")
-    expect("plan: 同输入同 plan_digest", base["plan_digest"] == again["plan_digest"])
+    forbidden = ("blocked_missing", "can_proceed", "budget", "plan_digest",
+                 "authorization", "gates_remaining", "stage", "blockers", "navigation_only")
+    expect("plan: 无任何旧兼容/门禁字段",
+          all(key not in base for key in forbidden),
+          str([key for key in forbidden if key in base]))
+    expect("plan: 明确标注为导航", base.get("mode") == "navigation")
 
     cond_paths = [item["path"] for cond in base["conditional"] for item in cond["items"]]
     req_paths = [item["path"] for item in base["required"]]
@@ -584,31 +512,19 @@ def selftest(verbose: bool = False) -> Dict[str, Any]:
           all(path not in req_paths for path in cond_paths), str(cond_paths))
 
     active = plan(entry="continue-research", preset_id="research-loop", root=root,
-                  authorization="execute", conditional_active=["method_synthesis"])
+                  conditional_active=["method_synthesis"])
     active_req = [item["path"] for item in active["required"]]
     expect("plan: 条件命中后进 required",
           any("insight-to-method-policy" in path for path in active_req), str(active_req))
 
     dom = plan(entry="continue-research", preset_id="research-loop", root=root,
-               authorization="execute", domain="mri-reconstruction",
-               conditional_active=["method_synthesis"])
+               domain="mri-reconstruction", conditional_active=["method_synthesis"])
     dom_req = [item["path"] for item in dom["required"]]
     expect("plan: 领域激活后加载 PROFILE",
           "domain-profiles/mri-reconstruction/PROFILE.md" in dom_req, str(dom_req))
-    no_dom = plan(entry="continue-research", preset_id="research-loop", root=root,
-                  authorization="execute")
+    no_dom = plan(entry="continue-research", preset_id="research-loop", root=root)
     expect("plan: 未声明领域则不加载领域文档",
           not any("domain-profiles" in item["path"] for item in no_dom["required"]))
-
-    # 旧阻断态不再是门禁
-    blocked = plan(entry="continue-research", preset_id="research-loop", root=root,
-                   authorization="execute", blockers=["MAINTENANCE_IN_PROGRESS"])
-    expect("plan: 旧阻断态不阻塞（can_proceed 仍 True）", blocked["can_proceed"] is True)
-    expect("plan: 旧阻断态记为提示", any("MAINTENANCE_IN_PROGRESS" in h for h in blocked["hints"]))
-
-    expect("plan: 非法授权等级被拒",
-          plan(entry="a", preset_id="research-loop", root=root,
-               authorization="root")["status"] == "FAIL")
 
     mismatch = plan(entry="audit", preset_id="research-loop", root=root)
     expect("plan: 预设与入口不匹配被报出", mismatch["problems"] != [],
@@ -616,32 +532,23 @@ def selftest(verbose: bool = False) -> Dict[str, Any]:
 
     loaded = execute(base, root=root)
     expect("execute: loaded 有正文", all(item.get("text") for item in loaded["loaded"]))
-    expect("execute: missing 不阻塞", loaded["can_proceed"] is True)
+    expect("execute: 无旧兼容字段",
+          all(key not in loaded for key in forbidden),
+          str([key for key in forbidden if key in loaded]))
 
     broken = json.loads(json.dumps(base))
     broken["required"].append({"path": "references/does-not-exist.md", "layer": "L1",
                                "kind": "document", "reason": "probe", "exists": False,
                                "chars": 0, "bytes": 0, "digest": None})
     after = execute(broken, root=root)
-    expect("execute: 缺失资料不阻塞", after["can_proceed"] is True)
     expect("execute: 缺失项进 missing",
           any("does-not-exist" in item["path"] for item in after["missing"]))
+    expect("execute: 缺失只降为 ADVISORY", after["status"] == "ADVISORY")
 
-    saved = BUDGETS["protocol_chars"]
-    try:
-        BUDGETS["protocol_chars"] = 10
-        tight = plan(entry="continue-research", preset_id="research-loop", root=root,
-                     authorization="execute")
-        expect("plan: 超预算标记 over_budget", tight["budget"]["over_budget"] is True)
-        expect("plan: 超预算不阻塞", tight["can_proceed"] is True)
-    finally:
-        BUDGETS["protocol_chars"] = saved
-
-    deep = plan(entry="audit", preset_id="research-audit", root=root, authorization="read_only")
+    deep = plan(entry="audit", preset_id="research-audit", root=root)
     expect("plan: 深层参考默认只进 available",
           all(item["layer"] == "L2" for item in deep["available"]), str(len(deep["available"])))
-    deep_on = plan(entry="audit", preset_id="research-audit", root=root,
-                   authorization="read_only", include_deep=True)
+    deep_on = plan(entry="audit", preset_id="research-audit", root=root, include_deep=True)
     expect("plan: 显式要求时深层参考进 required",
           len(deep_on["required"]) > len(deep["required"]))
 
@@ -664,11 +571,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         choices=[None, "list", "plan", "load", "check"])
     parser.add_argument("--entry", default=None)
     parser.add_argument("--preset", default=None)
-    parser.add_argument("--stage", default=None)
-    parser.add_argument("--authorization", default="read_only")
     parser.add_argument("--domain", default=None)
     parser.add_argument("--state-version", type=int, default=None)
-    parser.add_argument("--blocker", action="append", default=None)
     parser.add_argument("--conditional", action="append", default=None)
     parser.add_argument("--deep", action="store_true")
     parser.add_argument("--json", action="store_true")
@@ -711,9 +615,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             print(f"unknown preset: {args.preset}", file=sys.stderr)
             return EXIT_ERROR
         entry = args.entry or (preset or {}).get("entry")
-        payload = plan(entry=entry, preset_id=args.preset, root=root, stage=args.stage,
-                       authorization=args.authorization, domain=args.domain,
-                       state_version=args.state_version, blockers=args.blocker or (),
+        payload = plan(entry=entry, preset_id=args.preset, root=root,
+                       domain=args.domain, state_version=args.state_version,
                        conditional_active=args.conditional or (), include_deep=args.deep)
         if payload.get("status") == "FAIL":
             print(payload.get("error"), file=sys.stderr)

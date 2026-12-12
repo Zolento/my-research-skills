@@ -171,8 +171,9 @@ layer is a projection of the state plus the revision log.
 继续未完成行动。认知投影与 Scheduler 是可选辅助。**不要**为续研运行 `compatibility_audit`、
 生成接管报告或重建投影；没有 handoff 记录也不是重新接管的理由。
 
-分类逻辑的唯一实现是 `scripts/legacy_handoff.py:resume_decision`（只读、可解释、四条出口：
-Bootstrap / Cold Handoff / Research Resume / Recover-or-HOLD）；本文档不重复定义。
+分类逻辑的唯一实现是 `scripts/legacy_handoff.py:resume_decision`（只读、可解释、三条出口：
+Bootstrap / Research Resume / Recover-or-HOLD）；`take` 只是用户明确请求迁移时的按需维护命令，
+不是续研出口。本文档不重复定义。
 **一次接管完成后**，下一轮即进入 Research Resume，且不得重复生成接管报告。
 
 ## 旧项目接管的 L0 表述

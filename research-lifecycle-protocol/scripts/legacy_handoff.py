@@ -660,13 +660,13 @@ def render_report(handoff: Dict[str, Any]) -> str:
 # ---------------------------------------------------------------------------
 
 def _take(state_path: Path, project_root: Optional[Path]) -> int:
-    # v3.0: 旧根就是合法运行位置，Cold Handoff 不再要求先迁移；只有真实歧义才停。
+    # v3.0: 旧根就是合法运行位置，按需迁移工具不再要求先迁移；只有真实歧义才停。
     import rlp_paths as _rlp
     _project = _rlp.project_root_from_state(Path(state_path).expanduser().resolve())
     _status = _rlp.runtime_status(_project)["status"]
     if _status == _rlp.RUNTIME_STATUS_AMBIGUOUS:
         raise _rlp.AmbiguousStorageRoot(_rlp.runtime_status(_project)["reason"])
-    # cooperative maintenance lock: Cold Handoff writes the control plane
+    # cooperative maintenance lock: the on-demand migration command writes the control plane
     with _rlp.maintenance_guard(_project):
         return _take_locked(state_path, project_root)
 
@@ -874,22 +874,15 @@ def _legacy_state() -> Dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
-# Entry classification: Cold Handoff vs Research Resume
+# Entry classification: Bootstrap / Research Resume / Recover-or-HOLD
 # ---------------------------------------------------------------------------
 #
-# Two different operations, kept apart on purpose:
-#   * Cold Handoff (`take`)  - one-off takeover of a legacy project: compatibility audit,
-#     projection rebuild, report, rollback.  Canonical state is preserved and pre-registration
-#     is never fabricated after the fact.
-#   * Research Resume        - ordinary continuation: read the canonical state, the existing
-#     cognitive projection and the scheduler, then pick up the unfinished research action.
-#     This is what every DSH `/loop` wake-up and every normal `continue-research` does.
-#
-# A canonical `research-state.json` never implies "needs a full handoff": only an unfinished
-# takeover or a real incompatibility does.  A higher `state_version` is not a reason, and a
-# missing derived report is not a damaged canonical state.
+# `take` remains an on-demand maintenance command for an explicit user migration request or a
+# genuinely damaged/ambiguous control root. It is NOT a resume route and NOT part of ordinary
+# continuation. Every readable canonical state continues via Research Resume: a higher
+# `state_version`, a missing derived report, or a missing handoff record is not a reason to
+# rebuild or re-take over anything.
 
-COLD_HANDOFF_ROUTE = "Cold Handoff（一次性接管/兼容性迁移）"
 RESEARCH_RESUME_ROUTE = "Research Resume（日常续研）"
 BOOTSTRAP_ROUTE = "Bootstrap（无 canonical state）"
 RECOVER_OR_HOLD_ROUTE = "Recover/HOLD（状态不可读或真实证据异常）"
@@ -900,10 +893,11 @@ def _cognition_dir(state_path: Path) -> Path:
 
 
 def resume_decision(state_path: Path) -> Dict[str, Any]:
-    """Classify the entry: Bootstrap / Cold Handoff / Research Resume / Recover-or-HOLD.
+    """Classify the entry: Bootstrap / Research Resume / Recover-or-HOLD.
 
     Read-only and explainable; reuses the persisted handoff artifact, the schema and the
-    existing history.  It never rebuilds state and adds no stage machine.
+    existing history. It never rebuilds state, never returns a Cold Handoff route, and adds
+    no stage machine.
     """
     state_path = Path(state_path).expanduser()
     route_dir = state_path.parent
@@ -1064,19 +1058,6 @@ def build_parser() -> argparse.ArgumentParser:
 
 
     # Entry classification: a canonical state is Research Resume, not a repeated takeover.
-    with tempfile.TemporaryDirectory() as temp:
-        route = Path(temp) / "A"
-        route.mkdir(parents=True)
-        check("无 canonical state 判为 Bootstrap",
-              "Bootstrap" in resume_decision(route / cg.STATE_NAME)["route"])
-        (route / cg.STATE_NAME).write_text(json.dumps({"state_version": 3}))
-        check("有效 state 直接 Research Resume",
-              "Research Resume" in resume_decision(route / cg.STATE_NAME)["route"])
-        history = route / "history"
-        history.mkdir()
-        (history / "0001.json").write_text(json.dumps({"state_version": 1}))
-        check("历史未接管才需要 Cold Handoff",
-              "Cold Handoff" in resume_decision(route / cg.STATE_NAME)["route"])
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:

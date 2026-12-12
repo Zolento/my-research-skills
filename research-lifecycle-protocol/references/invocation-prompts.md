@@ -129,9 +129,10 @@ outcome / claim / assurance / failure / decision 的更新是科学更新，走 
 工具：`python3 scripts/research_summary.py --state <state.json>`（只读、幂等、缺失标 `[待补]`）。
 
 **默认是 Research Resume。** 已有 canonical state 时**不执行** Legacy Handoff、不重复兼容性审查：
-只读 canonical state + 认知投影 + Scheduler + 已有方法产物，继续未完成的科研行动
-（判定：`legacy_handoff.resume_decision`）。只有历史项目未完成接管或存在真实不兼容迁移时才做
-一次性 Cold Handoff。持续唤醒的推荐提示词示例见 [../examples/dsh-loop.md](../examples/dsh-loop.md)。
+只读 canonical state 与当前任务需要的结果，认知投影与 Scheduler 可选，继续未完成的科研行动
+（判定：`legacy_handoff.resume_decision`）。只有用户明确请求迁移或出现真实结构损坏/控制根歧义时，
+才按需运行 `legacy_handoff.py take`；它不是续研入口。持续唤醒的推荐提示词示例见
+[../examples/dsh-loop.md](../examples/dsh-loop.md)。
 
 **核心行为（精简版；细节规则以运行时与 policy 文档为准）：**
 

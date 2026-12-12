@@ -135,8 +135,7 @@ class TestContextPlanner(unittest.TestCase):
     def test_every_preset_is_plannable(self) -> None:
         registry = cplan.load_registry()
         for preset in registry["presets"]:
-            payload = cplan.plan(entry=preset["entry"], preset_id=preset["preset_id"],
-                                 authorization="read_only")
+            payload = cplan.plan(entry=preset["entry"], preset_id=preset["preset_id"])
             self.assertEqual(payload["status"], "PASS",
                              f"{preset['preset_id']}: {payload.get('problems')}")
 
@@ -149,7 +148,8 @@ class TestContextPlanner(unittest.TestCase):
     def test_plan_is_a_pure_function(self) -> None:
         a = cplan.plan(entry="audit", preset_id="research-audit")
         b = cplan.plan(entry="audit", preset_id="research-audit")
-        self.assertEqual(a["plan_digest"], b["plan_digest"])
+        self.assertEqual(a["required"], b["required"])
+        self.assertEqual(a["missing"], b["missing"])
 
     def test_conditional_items_do_not_enter_required_until_triggered(self) -> None:
         cold = cplan.plan(entry="continue-research", preset_id="research-loop")
@@ -182,32 +182,29 @@ class TestContextPlanner(unittest.TestCase):
         # 只要被请求的那一份，不要整包
         self.assertNotIn("domain-profiles/mri-reconstruction/mechanism-search.md", paths)
 
-    def test_missing_domain_slice_blocks_the_plan(self) -> None:
+    def test_missing_domain_slice_is_reported_not_blocking(self) -> None:
         payload = cplan.plan(entry="continue-research", preset_id="research-loop",
                              domain="mri-reconstruction",
                              domain_slices=["no-such-slice"])
-        self.assertTrue(payload["can_proceed"], "缺失资料不得阻塞科研")
         self.assertTrue(any("no-such-slice" in item["path"]
                             for item in payload["missing"]))
+        self.assertEqual(payload["status"], "ADVISORY")
 
 
-    def test_blocking_state_stops_execution(self) -> None:
-        # v3.0：旧阻断态只作为上下文提示，不构成执行门禁。
-        payload = cplan.plan(entry="continue-research", preset_id="research-loop",
-                             blockers=["MAINTENANCE_IN_PROGRESS"])
-        self.assertTrue(payload["can_proceed"])
-        self.assertTrue(any("MAINTENANCE_IN_PROGRESS" in h for h in payload["hints"]))
+    def test_legacy_blocker_and_stage_fields_are_gone(self) -> None:
+        payload = cplan.plan(entry="continue-research", preset_id="research-loop")
+        for key in ("blockers", "hints", "stage"):
+            self.assertNotIn(key, payload)
+        with self.assertRaises(TypeError):
+            cplan.plan(entry="continue-research", preset_id="research-loop",
+                       blockers=["MAINTENANCE_IN_PROGRESS"])
 
-
-    def test_read_only_and_execute_differ_only_in_authorisation(self) -> None:
-        ro = cplan.plan(entry="continue-research", preset_id="research-loop",
-                        authorization="read_only")
-        ex = cplan.plan(entry="continue-research", preset_id="research-loop",
-                        authorization="execute")
-        self.assertEqual({i["path"] for i in ro["required"]},
-                         {i["path"] for i in ex["required"]},
-                         "授权等级只改允许的动作，不改要读的规则")
-        self.assertNotEqual(ro["authorization"], ex["authorization"])
+    def test_plan_has_no_authorization_field(self) -> None:
+        payload = cplan.plan(entry="continue-research", preset_id="research-loop")
+        self.assertNotIn("authorization", payload)
+        with self.assertRaises(TypeError):
+            cplan.plan(entry="continue-research", preset_id="research-loop",
+                       authorization="execute")
 
     def test_loaded_and_referenced_are_different_things(self) -> None:
         payload = cplan.plan(entry="audit", preset_id="research-audit")
@@ -226,22 +223,13 @@ class TestContextPlanner(unittest.TestCase):
                                    "exists": False, "chars": 0, "bytes": 0, "digest": None,
                                    "full_chars": 0})
         executed = cplan.execute(payload)
-        self.assertTrue(executed["can_proceed"], "缺资料不得阻塞科研")
-        self.assertTrue(executed["blocked_missing"])
+        self.assertTrue(any("not-here" in item["path"] for item in executed["missing"]))
 
 
-    def test_over_budget_reports_instead_of_truncating(self) -> None:
-        saved = cplan.BUDGETS["protocol_chars"]
-        try:
-            cplan.BUDGETS["protocol_chars"] = 10
-            payload = cplan.plan(entry="continue-research", preset_id="research-loop")
-        finally:
-            cplan.BUDGETS["protocol_chars"] = saved
-        self.assertTrue(payload["budget"]["over_budget"])
-        self.assertTrue(payload["budget"]["uncovered"], "超预算必须列出未覆盖项")
-        self.assertIn("冻结条件", payload["budget"]["never_truncate"])
-        # v3.0：上下文预算只影响这次加载多少，不阻止科研
-        self.assertTrue(payload["can_proceed"])
+    def test_no_budget_fields(self) -> None:
+        payload = cplan.plan(entry="continue-research", preset_id="research-loop")
+        self.assertNotIn("budget", payload)
+        self.assertFalse(hasattr(cplan, "BUDGETS"))
 
     def test_gate_ownership_is_explicit_even_when_rules_are_not_loaded(self) -> None:
         """上下文规划只做文档导航，不产生执行门禁。"""
@@ -264,15 +252,12 @@ class TestContextPlanner(unittest.TestCase):
         两个断言，两者在 `#` 路径上会**因为同一个错误原因**同时通过，掩盖了真实缺陷。
         现在直接断言：执行成功、正文非空、确实是那一节、且严格小于整份文件。
         """
-        payload = cplan.plan(entry="continue-research", preset_id="research-recovery",
-                             authorization="execute")
+        payload = cplan.plan(entry="continue-research", preset_id="research-recovery")
         scoped = [item for item in payload["required"] if item.get("section_query")]
         self.assertTrue(scoped, "research-recovery 应当按章节加载认知记忆策略")
 
         executed = cplan.execute(payload)
-        self.assertTrue(executed["can_proceed"],
-                        f"章节级加载失败：{executed['blocked_missing']}")
-        self.assertEqual(executed["blocked_missing"], [])
+        self.assertEqual(executed["missing"], [], "章节级加载不应报缺失")
 
         loaded = {item["path"]: item for item in executed["loaded"]}
         for item in scoped:
@@ -291,11 +276,10 @@ class TestContextPlanner(unittest.TestCase):
         registry = cplan.load_registry()
         for preset in registry["presets"]:
             payload = cplan.plan(entry=preset["entry"],
-                                 preset_id=preset["preset_id"],
-                                 authorization="execute")
+                                 preset_id=preset["preset_id"])
             executed = cplan.execute(payload)
-            self.assertTrue(executed["can_proceed"],
-                            f"{preset['preset_id']}: {executed['blocked_missing']}")
+            self.assertIn(executed["status"], ("PASS", "ADVISORY"),
+                          f"{preset['preset_id']}: {executed['missing']}")
             self.assertTrue(executed["loaded_paths"])
 
     def test_execute_uses_doc_not_the_sectioned_path(self) -> None:
@@ -307,14 +291,13 @@ class TestContextPlanner(unittest.TestCase):
             self.assertIn("#", item["path"])
             self.assertNotIn("#", item["doc"])
             self.assertTrue((ROOT / item["doc"]).is_file())
-        self.assertTrue(cplan.execute(payload)["can_proceed"])
+        self.assertTrue(cplan.execute(payload)["loaded"])
 
     def test_section_query_miss_does_not_fall_back_to_the_whole_file(self) -> None:
         payload = cplan.plan(entry="continue-research", preset_id="research-loop")
         payload["required"][0] = dict(payload["required"][0],
                                       section_query="不存在的章节标题")
         executed = cplan.execute(payload)
-        self.assertTrue(executed["can_proceed"], "章节未命中只报告缺失，不阻塞科研")
         self.assertTrue(any("section query" in item["reason"]
                             for item in executed["missing"]))
 
@@ -593,8 +576,7 @@ class TestRouterConsumesThePlan(unittest.TestCase):
     def test_the_plan_path_is_the_one_that_loads(self) -> None:
         """context planner 是按需工具：显式调用时仍走章节级加载。"""
         import context_planner as cplan
-        payload = cplan.plan(entry="continue-research", preset_id="research-recovery",
-                             authorization="read_only")
+        payload = cplan.plan(entry="continue-research", preset_id="research-recovery")
         loaded = cplan.execute(payload)["loaded_paths"]
         sectioned = [path for path in loaded if "#" in path]
         self.assertTrue(sectioned, "按需调用时应仍能走章节级加载")
@@ -627,20 +609,12 @@ class TestRouterConsumesThePlan(unittest.TestCase):
                                     "exists": False, "chars": 0, "bytes": 0, "digest": None,
                                     "full_chars": 0})
         executed = cplan.execute(planned)
-        self.assertTrue(executed["can_proceed"], "缺资料不得阻塞科研")
         self.assertTrue(executed["missing"], "缺口必须仍然被报告")
 
 
-    def test_authorisation_is_never_upgraded(self) -> None:
+    def test_authorization_compatibility_shim_is_gone(self) -> None:
         import preset_router as pr
-        self.assertEqual(pr._authorisation_for("execute"), "execute")
-        for scope in ("read_only", "inspect_only", "audit", "evaluation_only"):
-            self.assertEqual(pr._authorisation_for(scope), "read_only", scope)
-        for scope in ("discover_only", "strategy_update", "plan", "decision_only",
-                      "evidence_repair", "portfolio"):
-            self.assertEqual(pr._authorisation_for(scope), "advisory", scope)
-        self.assertNotIn(pr._authorisation_for("read_only"), ("execute",))
-        self.assertNotIn(pr._authorisation_for("discover_only"), ("execute",))
+        self.assertFalse(hasattr(pr, "_authorisation_for"))
 
     def test_declared_domain_is_detected_but_never_guessed(self) -> None:
         import preset_router as pr

@@ -758,7 +758,7 @@ def planned_reads(scenario_id: str, root: Optional[Path] = None,
         return [], {"kind": "subagent_contract", "role": params["subagent_role"],
                     "chars": contract["chars"], "text": contract.get("text") or ""}
     payload = cplan.plan(entry=params["entry"], preset_id=params["preset"], root=root,
-                         domain=params.get("domain"), authorization="execute",
+                         domain=params.get("domain"),
                          conditional_active=params.get("conditional") or (),
                          domain_slices=params.get("slices") or ())
     executed = cplan.execute(payload, root=root)
@@ -778,12 +778,10 @@ def planned_reads(scenario_id: str, root: Optional[Path] = None,
         texts[item["path"]] = item["text"]
     if "SKILL.md" in texts:
         texts.pop("SKILL.md")           # SKILL.md 由 skill-doc 参数单独计
-    return reads, {"kind": "plan", "plan_digest": executed.get("plan_digest"),
+    return reads, {"kind": "plan",
                    "tool_calls": len(unique_docs),
-                   "can_proceed": executed.get("can_proceed"),
                    "loaded_chars": executed.get("loaded_chars"),
-                   "blocked_missing": executed.get("blocked_missing"),
-                   "budget": executed.get("budget"),
+                   "missing": executed.get("missing") or [],
                    "texts": texts}
 
 
