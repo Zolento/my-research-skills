@@ -144,7 +144,7 @@ class TestFullChain(RsiProject):
             context = pr.project_context(state_path)
 
             # 1. Baseline: the scheduler's first action wins and the adapter has no policy.
-            baseline = pr.run_preset("research-loop", state_path)[0]
+            baseline = pr.run_preset("research-loop", state_path, strategy_evaluation=True)[0]
             self.assertEqual(baseline["decision"]["dispatched_action"], "R1")
             self.assertFalse(baseline["decision"]["strategy_changed_dispatch"])
             self.assertEqual(baseline["decision"]["policy_delta"]["status"], "none")
@@ -156,7 +156,7 @@ class TestFullChain(RsiProject):
             self.assertEqual(pe.rebuild_state(records)["active_policy_id"], "P-RSI")
 
             # 3. The loop now dispatches the policy's action, through the existing adapter.
-            applied = pr.run_preset("research-loop", state_path, apply=True)[0]
+            applied = pr.run_preset("research-loop", state_path, strategy_evaluation=True, apply=True)[0]
             self.assertEqual(applied["status"], "OK", applied)
             self.assertEqual(applied["decision"]["dispatched_action"], PREFERRED_XID)
             self.assertTrue(applied["decision"]["strategy_changed_dispatch"])
@@ -179,7 +179,8 @@ class TestFullChain(RsiProject):
             view = dt.rebuild_trajectories(trajectory_records)
             ident, entry = next(iter(view.items()))
             self.assertEqual(entry["decision"]["decision"]["chosen"], PREFERRED_XID)
-            self.assertEqual(entry["decision"]["decision"]["dispatch_status"], "dispatched")
+            self.assertEqual(entry["decision"]["decision"]["dispatch_status"], "not_dispatched")
+            self.assertFalse(entry["decision"]["decision"].get("external_dispatch"))
             self.assertTrue(entry["decision"]["decision"]["policy_changed_order"])
             self.assertEqual(entry["decision"]["decision"]["policy_version"], "P-RSI")
             self.assertIn(dt.TRAJECTORY_NAME, applied["writes"])
@@ -214,7 +215,7 @@ class TestFullChain(RsiProject):
             state_path = self.project(pathlib.Path(temp) / "A")
             self.propose_policy(state_path)
             self.activate(state_path)
-            read_only = pr.run_preset("research-loop", state_path)[0]
+            read_only = pr.run_preset("research-loop", state_path, strategy_evaluation=True)[0]
             self.assertEqual(read_only["decision"]["dispatched_action"], PREFERRED_XID)
             self.assertNotIn(dt.TRAJECTORY_NAME, read_only["writes"])
             self.assertFalse((pathlib.Path(temp) / "A" / dt.TRAJECTORY_NAME).exists())
@@ -229,7 +230,7 @@ class TestAdversarialDecisionCases(RsiProject):
             self.activate(state_path)
             # the trial credential is corroborated; the first real dispatch starts clean
             support.clear_dispatch(state_path)
-            payload = pr.run_preset("research-loop", state_path)[0]
+            payload = pr.run_preset("research-loop", state_path, strategy_evaluation=True)[0]
             # The preferred action sits in a worse tier; the adapter may not promote it.
             self.assertEqual(payload["decision"]["dispatched_action"], "R1")
             self.assertFalse(payload["decision"]["strategy_changed_dispatch"])
@@ -243,7 +244,7 @@ class TestAdversarialDecisionCases(RsiProject):
                           "cost": "low"}])
             self.propose_policy(state_path)
             self.activate(state_path)
-            payload = pr.run_preset("research-loop", state_path)[0]
+            payload = pr.run_preset("research-loop", state_path, strategy_evaluation=True)[0]
             self.assertEqual(payload["decision"]["dispatched_action"], "R1")
             self.assertFalse(payload["decision"]["strategy_changed_dispatch"])
 
@@ -319,7 +320,7 @@ class TestAdversarialDecisionCases(RsiProject):
     def test_document_or_state_counts_cannot_fake_progress(self):
         with tempfile.TemporaryDirectory() as temp:
             state_path = self.project(pathlib.Path(temp) / "A")
-            payload = pr.run_preset("research-loop", state_path)[0]
+            payload = pr.run_preset("research-loop", state_path, strategy_evaluation=True)[0]
             self.assertEqual(payload["decision"]["scientific_delta"], "none")
             self.assertFalse(payload["observed"]["scoped_policy"]["applied"])
             self.assertIsNone(payload["decision"]["policy_delta"]["level"])
@@ -386,7 +387,7 @@ class TestLatentBugRegressions(RsiProject):
             store.write_text("\n".join(lines) + "\n", encoding="utf-8")
             # The tampered log is no longer a valid ACTIVE policy source.
             self.assertIsNone(pr.scoped_policy_state(pr.project_context(state_path))["candidate"])
-            payload = pr.run_preset("research-loop", state_path)[0]
+            payload = pr.run_preset("research-loop", state_path, strategy_evaluation=True)[0]
             # v3.0：损坏策略只停止策略消费，不阻塞科研，也不产生 HOLD。
             self.assertNotEqual(payload["status"], "HOLD")
             self.assertFalse(payload["decision"]["policy_delta"]["status"] == "applied")
@@ -399,7 +400,7 @@ class TestLatentBugRegressions(RsiProject):
             self.propose_policy(state_path)
             self.activate(state_path)
             (state_path.parent / dt.TRAJECTORY_NAME).write_text('{"broken\n', encoding="utf-8")
-            payload, diagnostics, code = pr.run_preset("research-loop", state_path, apply=True)
+            payload, diagnostics, code = pr.run_preset("research-loop", state_path, strategy_evaluation=True, apply=True)
             # v3.0：轨迹写入失败只影响该记录，不阻塞普通科研。
             self.assertNotEqual(payload["status"], "HOLD")
             self.assertTrue(payload["canonical_untouched"])
@@ -423,7 +424,7 @@ class TestLatentBugRegressions(RsiProject):
                                  "dispatch_result": "dispatched R9"}])
             (state_path.parent / cg.SCHEDULER_NAME).write_text(
                 json.dumps(scheduler, ensure_ascii=False), encoding="utf-8")
-            payload = pr.run_preset("research-loop", state_path)[0]
+            payload = pr.run_preset("research-loop", state_path, strategy_evaluation=True)[0]
             self.assertEqual(payload["decision"]["policy_delta"]["status"], "none")
 
 
@@ -442,7 +443,7 @@ class TestRepeatLoopRegressions(RsiProject):
             self.propose_policy(state_path)
             self.activate(state_path)
             for _ in range(3):
-                payload, _, code = pr.run_preset("research-loop", state_path, apply=True)
+                payload, _, code = pr.run_preset("research-loop", state_path, strategy_evaluation=True, apply=True)
                 self.assertEqual(payload["status"], "OK", payload.get("hold_reason"))
                 self.assertEqual(code, 0)
                 self.assertEqual(payload["decision"]["dispatched_action"], PREFERRED_XID)
@@ -456,14 +457,14 @@ class TestRepeatLoopRegressions(RsiProject):
             self.propose_policy(state_path)
             self.activate(state_path)
             scheduler_path = state_path.parent / cg.SCHEDULER_NAME
-            self.assertEqual(pr.run_preset("research-loop", state_path, apply=True)[0]["status"],
+            self.assertEqual(pr.run_preset("research-loop", state_path, strategy_evaluation=True, apply=True)[0]["status"],
                              "OK")
             scheduler = json.loads(scheduler_path.read_text(encoding="utf-8"))
             scheduler["next_actions"] = list(scheduler["next_actions"]) + [
                 {"action": "R3", "type": "repair", "target": "C1", "eig": "high", "cost": "low"}]
             scheduler_path.write_text(json.dumps(scheduler, ensure_ascii=False),
                                       encoding="utf-8")
-            payload, _, code = pr.run_preset("research-loop", state_path, apply=True)
+            payload, _, code = pr.run_preset("research-loop", state_path, strategy_evaluation=True, apply=True)
             self.assertEqual(payload["status"], "OK", payload.get("hold_reason"))
             self.assertEqual(payload["decision"]["dispatched_action"], PREFERRED_XID)
 
@@ -512,7 +513,7 @@ class TestSourceFreezeOnEveryRun(RsiProject):
         """v3.0：research-loop 只给建议、不写状态，因此 apply 也不留审计事件。"""
         with tempfile.TemporaryDirectory() as temp:
             state_path = self.project(pathlib.Path(temp) / "A")
-            payload, _, _ = pr.run_preset("research-loop", state_path, apply=True)
+            payload, _, _ = pr.run_preset("research-loop", state_path, strategy_evaluation=True, apply=True)
             self.assertEqual(payload["writes"], [])
             self.assertFalse((payload.get("source_integrity") or {}).get("event"))
             self.assertFalse((state_path.parent / "source-integrity.jsonl").exists())
@@ -535,7 +536,7 @@ class TestSourceFreezeOnEveryRun(RsiProject):
             store = pe.candidates_path(state_path)
             store.parent.mkdir(parents=True, exist_ok=True)
             store.write_bytes(b"\xff\xfe\x00not utf-8")
-            payload, _, code = pr.run_preset("research-loop", state_path, apply=True)
+            payload, _, code = pr.run_preset("research-loop", state_path, strategy_evaluation=True, apply=True)
             self.assertNotEqual(payload["status"], "HOLD")
             self.assertEqual(code, pr.EXIT_OK)
             self.assertTrue(any("策略" in note for note in payload["observed"]["notes"]))
@@ -547,7 +548,7 @@ class TestSourceFreezeOnEveryRun(RsiProject):
             self.propose_policy(state_path)
             self.activate(state_path)
             (state_path.parent / dt.TRAJECTORY_NAME).write_bytes(b"\xff\xfe\x00not utf-8")
-            payload, _, code = pr.run_preset("research-loop", state_path, apply=True)
+            payload, _, code = pr.run_preset("research-loop", state_path, strategy_evaluation=True, apply=True)
             self.assertNotEqual(payload["status"], "HOLD")
             self.assertEqual(code, pr.EXIT_OK)
             self.assertTrue(any("轨迹" in note for note in payload["observed"]["notes"]))

@@ -1400,6 +1400,12 @@ class _LazyContext(dict):
         self._diagnostics = diagnostics
         self._resolved: set = set()
 
+    _DEFAULTS = {
+        "revisions": [], "cards": [], "scheduler": None, "audits": {}, "index": {},
+        "index_on_disk": None, "records": [], "canonical_digest": None,
+        "index_missing": True,
+    }
+
     def _resolve(self, key: str) -> None:
         if key in self or key in self._resolved:
             return
@@ -1409,8 +1415,10 @@ class _LazyContext(dict):
         self._resolved.add(key)
         try:
             value = loader()
-        except (cg.CognitionError, OSError, UnicodeDecodeError, ValueError, KeyError, TypeError) as exc:
-            value = None
+        except (cg.CognitionError, OSError, UnicodeDecodeError, ValueError) as exc:
+            # Only expected data/parse/IO failures are localized. Programming errors such as
+            # TypeError/KeyError are left to surface (canonical corruption is never swallowed).
+            value = self._DEFAULTS.get(key)
             self._diagnostics.append(
                 Diagnostic("PR14", "cognition", f"{key} 可选辅助输入不可用：{exc}"))
         super().__setitem__(key, value)
@@ -1430,19 +1438,20 @@ class _LazyContext(dict):
 
 def _load_revisions(cognition_dir: Path) -> List[Any]:
     revisions, _ = cg.load_revisions(cognition_dir / cg.REVISIONS_NAME)
-    return revisions
+    return revisions if isinstance(revisions, list) else []
 
 
 def _load_cards(cognition_dir: Path) -> List[Dict[str, Any]]:
     cards, _ = cg.load_insight_cards(Path(cognition_dir) / cg.INSIGHT_CARDS_NAME)
-    return cards
+    return cards if isinstance(cards, list) else []
 
 
 def _load_scheduler_optional(state_path: Path) -> Optional[Dict[str, Any]]:
     try:
-        return cg.load_scheduler(Path(state_path).parent / cg.SCHEDULER_NAME, strict=False)
-    except (cg.CognitionError, OSError, ValueError, TypeError):
+        scheduler = cg.load_scheduler(Path(state_path).parent / cg.SCHEDULER_NAME, strict=False)
+    except (cg.CognitionError, OSError, ValueError):
         return None
+    return scheduler if isinstance(scheduler, dict) or scheduler is None else None
 
 
 def _load_audits(state: Dict[str, Any], state_path: Path) -> Dict[str, Dict[str, Any]]:
@@ -1451,7 +1460,7 @@ def _load_audits(state: Dict[str, Any], state_path: Path) -> Dict[str, Dict[str,
         audits, _ = pc.load_audits(state, Path(state_path).parent)
     except (OSError, ValueError, cg.CognitionError):
         return {}
-    return audits
+    return audits if isinstance(audits, dict) else {}
 
 
 def project_context(state_path: Path, cognition_dir: Optional[Path] = None) -> Dict[str, Any]:
@@ -1501,7 +1510,7 @@ def project_context(state_path: Path, cognition_dir: Optional[Path] = None) -> D
         try:
             idx, diags = cg.full_index(state, revisions, cg.route_of(state_path),
                                        cards, scheduler, audits)
-        except (cg.CognitionError, OSError, UnicodeDecodeError, ValueError, KeyError, TypeError) as exc:
+        except (cg.CognitionError, OSError, UnicodeDecodeError, ValueError) as exc:
             diagnostics.append(Diagnostic("PR14", "cognition", f"认知索引不可用：{exc}"))
             return {}
         diagnostics.extend(diags)
@@ -1520,7 +1529,7 @@ def project_context(state_path: Path, cognition_dir: Optional[Path] = None) -> D
     def ledger() -> List[Any]:
         records, diags = load_ledger(ledger_path(Path(cognition_dir)))
         diagnostics.extend(diags)
-        return records
+        return records if isinstance(records, list) else []
 
     loaders: Dict[str, Any] = {
         "revisions": lambda: _load_revisions(Path(cognition_dir)),
@@ -1924,13 +1933,9 @@ def _handle_research_loop(ctx: Dict[str, Any], apply: bool) -> Dict[str, Any]:
     # store, decision trajectory or scheduler runs the lightweight path below.
     policy = {"candidate": None, "advice": None, "records": [], "tampered": False,
               "diagnostics": [], "level": None, "approved": None, "approver": None}
-    has_policy_file = False
-    try:
-        import policy_evolution as _pe
-        has_policy_file = _pe.candidates_path(ctx["state_path"]).is_file()
-    except (ImportError, OSError, KeyError):
-        has_policy_file = False
-    has_strategy = has_policy_file or bool(scheduler.get("strategy_decisions"))
+    # Ordinary research never enters the Skill-RSI evaluation path just because a historical
+    # policy file or scheduler decision exists. Only an explicit evaluation request does.
+    has_strategy = bool(ctx.get("strategy_evaluation"))
     dispatch: Dict[str, Any] = {"applied": False, "action": None, "policy_id": None,
                                 "level": None, "tampered": False, "diagnostics": [],
                                 "source": "no_strategy", "unmet": [], "state": None,
@@ -1999,7 +2004,7 @@ def _handle_research_loop(ctx: Dict[str, Any], apply: bool) -> Dict[str, Any]:
                 scheduler_priority=_scheduler_priority(scheduler, step["dispatched_action"]),
                 policy_version=dispatch.get("policy_id") or "strategy-memory",
                 policy_changed_order=strategy_changed,
-                dispatch_status="dispatched")
+                dispatch_status="not_dispatched")
             outcome = dt.append_record(trajectory, record, state=state,
                                        route=cg.route_of(ctx["state_path"]))
             if outcome["status"] == "APPENDED":
@@ -2012,7 +2017,7 @@ def _handle_research_loop(ctx: Dict[str, Any], apply: bool) -> Dict[str, Any]:
             try:
                 updated = sm.record_strategy_decision(
                     scheduler, dispatch["decision"],
-                    dispatch_result=f"dispatched {step['dispatched_action']}")
+                    dispatch_result=f"selected {step['dispatched_action']}（无外部派遣）")
                 _atomic_write_json(ctx["route_dir"] / cg.SCHEDULER_NAME, updated)
                 writes.append(cg.SCHEDULER_NAME)
             except (OSError, ValueError) as exc:
@@ -2899,6 +2904,7 @@ def run_preset(
     cognition_dir: Optional[Path] = None,
     *,
     apply: bool = False,
+    strategy_evaluation: bool = False,
 ) -> Tuple[Dict[str, Any], List[Diagnostic], int]:
     """Execute one preset's protocol against a real project. Returns `(payload, diagnostics, code)`."""
     preset = presets_by_id().get(preset_id)
@@ -2907,6 +2913,7 @@ def run_preset(
     handler = HANDLERS[preset_id]
     try:
         context = project_context(state_path, cognition_dir)
+        context["strategy_evaluation"] = bool(strategy_evaluation)
     except (cg.CognitionError, OSError, UnicodeDecodeError) as exc:
         # A malformed project artefact is a diagnosable HOLD, not a traceback.
         return ({"_schema": SCHEMA_ROUTER, "preset_id": preset_id, "status": "HOLD",
@@ -2952,6 +2959,14 @@ def run_preset(
                      "decision": {}, "steps": [], "writes": [], "changed_decision": None,
                      "next_action": None, "hold_reason": "maintenance_in_progress"},
                     [Diagnostic("PR11", "maintenance", str(exc))], EXIT_ENV)
+    # Capture the pre-handler canonical digest. This must happen before the handler runs so a
+    # handler that mutates the file cannot hide behind a lazily computed "before" value.
+    try:
+        canonical_before = cg.digest_of(cg.load_state(state_path))
+        canonical_before_error = None
+    except (cg.CognitionError, OSError, UnicodeDecodeError) as exc:
+        canonical_before = None
+        canonical_before_error = f"{type(exc).__name__}: {exc}"
     try:
         # No automatic context planner, no source freeze chain, no forced maintenance.
         payload = handler(context, apply)
@@ -2988,20 +3003,27 @@ def run_preset(
             payload["status"] = "HOLD"
             payload["hold_reason"] = "skill_source_modified"
 
-    # Digest is only needed when this call could touch canonical state. A pure read-only
-    # protocol records `canonical_untouched=True` without forcing a digest read.
-    if apply or scope_privilege(preset.get("execution_scope")) != "read_only":
-        payload["canonical_digest_before"] = context["canonical_digest"]
+    # Never report an unverified state as unchanged. Three outcomes are distinct:
+    # unchanged / modified / unverified. `canonical_untouched` stays boolean-or-None.
+    payload["canonical_digest_before"] = canonical_before
+    if canonical_before is None:
+        payload["canonical_digest_after"] = None
+        payload["canonical_untouched"] = None
+        payload["canonical_state"] = "unverified"
+        hard_canonical_error = f"执行前无法读取 canonical state：{canonical_before_error}"
+    else:
         try:
             payload["canonical_digest_after"] = cg.digest_of(cg.load_state(state_path))
-        except (cg.CognitionError, OSError, UnicodeDecodeError):
+            payload["canonical_untouched"] = (
+                payload["canonical_digest_before"] == payload["canonical_digest_after"])
+            payload["canonical_state"] = ("unchanged" if payload["canonical_untouched"]
+                                          else "modified")
+            hard_canonical_error = None
+        except (cg.CognitionError, OSError, UnicodeDecodeError) as exc:
             payload["canonical_digest_after"] = None
-        payload["canonical_untouched"] = (payload["canonical_digest_before"]
-                                          == payload["canonical_digest_after"])
-    else:
-        payload["canonical_digest_before"] = None
-        payload["canonical_digest_after"] = None
-        payload["canonical_untouched"] = True
+            payload["canonical_untouched"] = None
+            payload["canonical_state"] = "unverified"
+            hard_canonical_error = f"执行后无法读取 canonical state：{type(exc).__name__}: {exc}"
     payload["apply"] = apply
     hard = [item for item in context["diagnostics"] if not cg.is_warning(item.rule)]
     if handler_error is not None:
@@ -3010,11 +3032,16 @@ def run_preset(
     if integrity.get("status") not in (None, "PASS", "SKIPPED"):
         hard.append(Diagnostic("SRC1", "skill-source",
                                "显式源码冻结检查发现修改：仅停止该策略评价，不修改源码"))
-    payload["diagnostics"] = [item.as_dict() for item in hard]
+    if hard_canonical_error is not None:
+        hard.append(Diagnostic("PR9", "canonical", hard_canonical_error))
+        if payload.get("status") not in ("BLOCKED", "HOLD"):
+            payload["status"] = "HOLD"
+            payload["hold_reason"] = "canonical_unverified"
     if scope_privilege(payload.get("execution_scope")) == "read_only" \
-            and not payload["canonical_untouched"]:
+            and payload.get("canonical_state") == "modified":
         payload["status"] = "BLOCKED"
         hard.append(Diagnostic("PR9", "canonical", "只读预设改动了 canonical state"))
+    payload["diagnostics"] = [item.as_dict() for item in hard]
     if payload["status"] == "BLOCKED":
         code = EXIT_HARD
     elif payload["status"] == "HOLD":
