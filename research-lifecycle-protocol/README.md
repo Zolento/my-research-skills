@@ -158,10 +158,13 @@ leakage-by-construction property of the fixtures.
 
 ## Skill-level recursive self-improvement (Skill-RSI)
 
-`policy_evolution.py`, `policy_transfer.py` and `rsi_ablation.py` let the skill improve its
-own strategy memory from recorded trajectories. Promotions carry an evidence level (L1/L2/
-L3); L3 requires a recorded human approval because synthetic replay cannot establish a
-real-world research capability. Promotions never touch canonical science.
+`policy_evolution.py`, `policy_transfer.py` and `rsi_ablation.py` are an **optional
+strategy-evaluation module**, used only when the user explicitly runs a Skill-RSI evaluation.
+They improve the skill's own strategy memory from recorded trajectories. Promotions carry an
+evidence level (L1/L2/L3); L3 requires a recorded human approval inside that evaluation because
+synthetic replay cannot establish a real-world research capability. Ordinary research loops do
+not depend on policy storage, replay, promotion or source freezing. Promotions never touch
+canonical science.
 
 ## Domain profiles (optional)
 

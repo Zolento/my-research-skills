@@ -150,7 +150,9 @@ class TestAgentInstructions(FreedomBase):
 
     def test_the_loop_requires_only_the_research_state(self):
         preset = pr.presets_by_id()["research-loop"]
-        self.assertEqual(tuple(preset["requires"]), ("research-state.json",))
+        self.assertNotIn("requires", preset, "不再用元数据声明强制前置文件")
+        payload, _, code = pr.run_preset("research-loop", self.project.state_path)
+        self.assertEqual(code, pr.EXIT_OK)
 
     def test_the_loop_cli_returns_a_research_loop_not_a_stage_machine(self):
         payload, _, code = pr.run_preset("research-loop", self.project.state_path)

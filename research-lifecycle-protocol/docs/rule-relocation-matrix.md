@@ -1,4 +1,6 @@
 # Rule Relocation Matrix（v2.2.0）
+> **历史文档（v2.2.0）：** 表中 `blocked_missing` 等上下文门禁相关条目已在 v3.0 删除；当前规则以 `SKILL.md` 与 `scripts/context_planner.py` 为准。
+
 
 本文件记录 `SKILL.md` 精简过程中**每一条**内容的去向。它存在的理由是一条硬要求：
 

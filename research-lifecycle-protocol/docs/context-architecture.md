@@ -1,4 +1,6 @@
 # Context Architecture（v2.2.0 架构变更报告）
+> **历史文档（v2.2.0）：** 本报告记录的 `can_proceed` / `blocked_missing` / `plan_digest` / `budget` / `authorization` 等字段已在 v3.0 删除；当前 Context Planner 只做文档导航。现行接口以 `scripts/context_planner.py` 为准，不要把本文当作现行执行规则。
+
 
 本文件回答四件事：原来的上下文架构是什么、新的三级架构是什么、哪些内容常驻、哪些按需加载、
 以及**为什么不需要第二套 Router 或第二套 State**。

@@ -112,42 +112,6 @@ SCOPE_PRIVILEGE: Dict[str, str] = {
 PRIVILEGE_RANK: Dict[str, int] = {"read_only": 0, "derived": 1, "advisory": 2,
                                   "discovery": 3, "strategy": 4, "execute": 5}
 
-#: What each scope may do to the canonical state. Only three scopes may ever write it, and each
-#: one only through its own stage authority.
-SCOPE_CANONICAL: Dict[str, str] = {
-    "read_only": "不写 canonical", "inspect_only": "不写 canonical",
-    "evaluation_only": "不写 canonical", "derived_only": "不写 canonical（只重建投影）",
-    "recover_no_experiment": "不写 canonical",
-    "runtime_recovery": "不写 canonical", "engineering_recovery": "不写 canonical",
-    "audit": "不写 canonical（assurance[] 只在显式 R7 写回时由 R7 落盘）",
-    "plan": "不写 canonical（只产出计划）", "decision_only": "不写 canonical（只产出决策）",
-    "discover_only": "只经 R3—R6 写 hypotheses[]/claims[] 候选",
-    "evidence_repair": "只经 R10/R11 写 claim/hypothesis 状态",
-    "strategy_update": "不写 canonical（只写策略记忆）",
-    "portfolio": "不写 canonical（只写策略记忆）",
-    "execute": "只经既有 R 阶段与判据写",
-}
-
-#: Named stage hints, used by the protocol generator and by `inspect`.
-STAGES: Dict[str, str] = {
-    "research-loop": "R0 → R14（按 `_loop_step` 选择当前阶段）",
-    "paradigm-escape": "R3—R6（Discovery）+ R7（结构等价审计）",
-    "research-recovery": "R0/R1 与 Legacy Handoff（`LH1`—`LH16`）",
-    "scientific-replanning": "R10/R11（状态迁移）+ R14（策略）",
-    "research-audit": "R7（Assurance）+ R8（证据契约）+ R13（Integrity Gate）",
-    "research-review": "只读，不写任何阶段产物",
-    "context-drift-recovery": "R11（状态同步）+ 认知投影重建",
-    "stagnation-breaker": "R5.1/T8（行为切换）+ R6（重定义问题）",
-    "experiment-failure-recovery": "R9（执行）+ R9.O（结果分析，仅工程分类）",
-    "evidence-conflict-repair": "R10/R11（唯一有权改 claim 状态的两条路径）",
-    "resource-recovery": "环境探测 + `env_probe`（advisory）",
-    "memory-consolidation": "R11 后重建认知投影（`CM0`—`CM10`）",
-    "loop-health-check": "R7/R14 只读体检",
-    "strategy-evolution": "R14（策略记忆）+ `SV1`—`SV8`",
-    "hypothesis-rebalance": "R3—R6（候选生成）+ `V13`/`V15`/`V16`",
-    "discovery-replay": "`RP1`—`RP5`（回放与泄漏防护）",
-}
-
 #: The four semantic entries. A preset never introduces a fifth.
 ENTRIES: Tuple[str, ...] = ("start-project", "continue-research", "explore", "audit")
 
@@ -180,7 +144,7 @@ SIGNAL_IDS: Tuple[str, ...] = (
 
 #: Reasons the router or the trigger returns without a route. None of these is an experiment
 #: approval state: they only say "no honest recommendation can be made from the text/signals".
-HOLD_REASONS: Tuple[str, ...] = (
+ROUTING_REASONS: Tuple[str, ...] = (
     "no_intent_matched",
     "intent_negated",
     "ambiguous_intent",
@@ -189,7 +153,7 @@ HOLD_REASONS: Tuple[str, ...] = (
     "state_integrity_blocked",
     "no_signal",
     "not_actionable",
-    "awaiting_human_decision",
+    "user_decision_needed",
 )
 
 #: Engineering failure kinds. A result that failed for one of these reasons is **not**
@@ -236,7 +200,6 @@ NEGATION_WINDOW_EN = 24
 CLAUSE_SEPARATORS: Tuple[str, ...] = ("，", "。", "；", "、", "！", "？", ",", ";", ".", "!", "?",
                                       "\n", "\t", "  ")
 
-
 # ---------------------------------------------------------------------------
 # The registry
 # ---------------------------------------------------------------------------
@@ -245,19 +208,16 @@ def _preset(**kw: Any) -> Dict[str, Any]:
     base: Dict[str, Any] = {
         "group": "user", "priority": 100,
         "auto": None, "applies_when": (), "zh": (), "en": (), "reuses": (),
-        "writes": (), "allowed": (), "forbidden": (), "outputs": (), "stops": (),
-        "requires": ("research-state.json",),
     }
     base.update(kw)
     return base
 
-
-#: The **enforcement** table: what the repository requires of each preset regardless of how the
+#: The preset-spec table: what the repository requires of each preset regardless of how the
 #: registry words it (aliases, machine signals, priority, guard parameters, reuse, write scope,
-#: permissions, output contract and stop conditions). The provided `preset-registry.json`
+#: applicability and reuse hints). The provided `preset-registry.json`
 #: overlays ids, entries, titles, triggers, execution scopes, protocol paths and intent examples
 #: on top of it; `PRESETS` below is the merged view everything else reads.
-ENFORCEMENT: Tuple[Dict[str, Any], ...] = (
+PRESET_SPECS: Tuple[Dict[str, Any], ...] = (
     # --- A. user-invoked ------------------------------------------------------
     _preset(
         id="research-loop", name_zh="自主科研闭环", name_en="Autonomous Research Loop",
@@ -275,17 +235,7 @@ ENFORCEMENT: Tuple[Dict[str, Any], ...] = (
                   "analyse, repeat; call prediction/evidence tools only when the science needs them",
         applies_when=("用户明确要求自动/持续推进", "有可执行的科研下一步"),
         # scheduler / cognition 只是可选投影：缺失或陈旧不影响继续科研
-        requires=("research-state.json",),
         reuses=("cognition", "prediction_compare", "strategy_memory", "state_check"),
-        writes=("research-state.json（重要科研认识变化时更新）", "cognition/ 投影（可选）"),
-        allowed=("自行设计并执行实验（用户授权范围内）", "重跑、补跑、换服务器继续同一 XID",
-                 "按科学判断选择下一步，不依赖调度器排序"),
-        forbidden=("越过用户授权范围执行（服务器/数据/时间）",
-                   "把历史预算或配额当作当前限制", "自行改写研究锚点",
-                   "把工程失败写成科学否证"),
-        outputs=("next_action", "experiment_or_analysis", "changed_decision", "stop_reason"),
-        stops=("科学问题已解决或明确无下一步", "需要人类裁决的科研方向选择",
-               "用户要求结束", "真实资源不可用（非历史预算）"),
     ),
     _preset(
         id="paradigm-escape", name_zh="范式逃逸", name_en="Paradigm Escape",
@@ -301,12 +251,6 @@ ENFORCEMENT: Tuple[Dict[str, Any], ...] = (
         intent_en="structural representation reset across object/variable/assumption/objective/constraint",
         applies_when=("当前表示被判定为局部最优或同构候选堆积", "用户明确要求换范式"),
         reuses=("state_check", "structural_equivalence_check", "cognition", "strategy_memory"),
-        writes=("research-state.json（hypotheses/claims 只经 R3—R6 权限）",),
-        allowed=("提出新的数学对象/变量/假设/目标/约束", "用结构等价审计核验差异"),
-        forbidden=("把参数或模块替换当作范式改变", "跳过结构等价审计自证新颖",
-                   "未经授权启动 GPU 或执行实验", "修改研究主锚点"),
-        outputs=("representation_before", "representation_after", "axes_changed", "discriminating_test"),
-        stops=("五个面均无法改变（记录边界并停手）", "新表示无法给出可判别预测"),
     ),
     _preset(
         id="research-recovery", name_zh="科研状态恢复", name_en="Research Recovery",
@@ -320,13 +264,7 @@ ENFORCEMENT: Tuple[Dict[str, Any], ...] = (
         intent_zh="从磁盘而不是聊天历史恢复：重读 skill 契约、canonical state、认知投影与未完成任务",
         intent_en="restore skill contract, research state, memory and in-flight tasks from disk",
         applies_when=("上下文被压缩或丢失", "新会话开始", "skill 未加载"),
-        requires=("research-state.json", "cognition/"),
         reuses=("legacy_handoff", "cognition", "state_check", "prediction_compare"),
-        writes=("cognition/index.json", "cognition/context-brief.md", "handoff 报告"),
-        allowed=("重建认知投影", "报告未完成任务与阻塞", "调用 legacy_handoff detect/audit"),
-        forbidden=("修改 canonical 科学事实", "重置 state_version/锚点", "补造历史预测"),
-        outputs=("recovered", "unrecovered", "in_flight", "blockers", "next_action"),
-        stops=("严重兼容性错误（LH blocking）", "状态无法解析"),
     ),
     _preset(
         id="scientific-replanning", name_zh="科学重规划", name_en="Scientific Replanning",
@@ -340,13 +278,6 @@ ENFORCEMENT: Tuple[Dict[str, Any], ...] = (
         intent_en="adjust strategy from refutations, stagnation and constraints",
         applies_when=("出现否证/停滞/约束变化", "用户明确要求重规划"),
         reuses=("cognition", "strategy_memory", "prediction_compare"),
-        writes=("research-state.json（只经 R10/R11 权限）", "策略记忆"),
-        allowed=("重排实验/干预优先级（优先只影响当前合法动作排序）", "登记新的不确定性",
-                 "通过 R10/R11 改 claim 状态"),
-        forbidden=("为了绕过门禁而重跑同一实验", "把无效执行当作否证",
-                   "绕过 R10/R11 直接改科学状态", "变更主锚点（必须单独授权）"),
-        outputs=("plan_before", "plan_after", "refutations_used", "next_action"),
-        stops=("无合法改法（HOLD 并交人裁决）",),
     ),
     _preset(
         id="research-audit", name_zh="对抗审查", name_en="Adversarial Research Audit",
@@ -360,16 +291,8 @@ ENFORCEMENT: Tuple[Dict[str, Any], ...] = (
         intent_zh="对科学正确性、创新性与实验公平性做对抗审查；只读，不推进 Discovery",
         intent_en="adversarial read-only audit of correctness, novelty and fairness",
         applies_when=("用户要求审查", "关键决策前需要对抗复核"),
-        requires=("research-state.json",),
         reuses=("state_check", "structural_equivalence_check",
                 "prediction_compare", "rhetorical_realization"),
-        writes=("审查报告", "assurance[] 提案（写回由 R7 执行）"),
-        allowed=("报告 flaw、kill condition 与判别实验", "复用既有验证器给出规则号",
-                 "在显式请求（--apply）时产出 assurance[] 提案，交 R7 写回"),
-        forbidden=("执行 Discovery（R3—R6）", "改写证据或 claim 状态", "越权执行实验",
-                   "因用户只说「审查」而隐式写 canonical"),
-        outputs=("findings", "severity", "kill_conditions", "discriminating_tests"),
-        stops=("审查完成即停（不自动转执行）",),
     ),
     _preset(
         id="research-review", name_zh="科学进展回顾", name_en="Research Review",
@@ -384,13 +307,7 @@ ENFORCEMENT: Tuple[Dict[str, Any], ...] = (
         intent_zh="只读总结：已确立的结论、仍未知的部分、未完成任务与下一决策选项",
         intent_en="read-only summary of established results, unknowns and next decisions",
         applies_when=("用户要求汇报/复盘", "行动前需要现状快照"),
-        requires=("research-state.json", "cognition/"),
         reuses=("cognition", "strategy_memory", "prediction_compare"),
-        writes=("cognition/context-brief.md（可选）",),
-        allowed=("读 canonical 与认知投影", "给出下一决策选项与代价"),
-        forbidden=("写 canonical state", "执行实验", "改策略记忆"),
-        outputs=("progress", "unknowns", "open_obligations", "next_decisions"),
-        stops=("报告输出即停",),
     ),
     # --- B. loop-triggered recovery ------------------------------------------
     _preset(
@@ -403,13 +320,7 @@ ENFORCEMENT: Tuple[Dict[str, Any], ...] = (
         intent_zh="从磁盘重建 skill 契约、canonical state 与认知投影，检测并修复投影漂移",
         intent_en="rebuild the skill contract, state and projections from disk",
         applies_when=("索引缺失或与 canonical 不一致", "handoff 记录缺失", "会话上下文丢失"),
-        requires=("research-state.json",),
         reuses=("cognition", "legacy_handoff", "state_check"),
-        writes=("cognition/index.json", "cognition/context-brief.md"),
-        allowed=("重建投影", "报告漂移原因与影响范围"),
-        forbidden=("依赖聊天历史作为事实来源", "改 canonical state"),
-        outputs=("drift_reasons", "rebuilt", "canonical_untouched"),
-        stops=("重建后仍不一致（交人裁决）",),
         auto={"signals": ("context_drift", "memory_drift"), "requires": "drift_detected"},
     ),
     _preset(
@@ -423,11 +334,6 @@ ENFORCEMENT: Tuple[Dict[str, Any], ...] = (
         intent_en="diagnose stagnation and choose the smallest decision-changing intervention",
         applies_when=("连续零信息增益诊断", "同构候选/重复归因", "判别力缺失"),
         reuses=("prediction_compare", "cognition", "strategy_memory"),
-        writes=("诊断记录", "scheduler 只读"),
-        allowed=("选择判别干预或行为切换", "记录边界并停手"),
-        forbidden=("仅凭一次负结果判定理论失败", "生成新解释来抢救旧机制", "用诊断次数自我设限"),
-        outputs=("switch_action", "witness", "next_intervention", "stop_reason"),
-        stops=("结构性不可区分且与决策无关（记录边界并停）",),
         auto={"signals": ("stagnation", "pseudo_progress"), "requires": "stagnation_detected"},
     ),
     _preset(
@@ -446,11 +352,6 @@ ENFORCEMENT: Tuple[Dict[str, Any], ...] = (
         applies_when=("存在工程类失败（implementation/optimization/data/protocol/measurement/"
                       "evaluation/baseline/power/identifiability）",),
         reuses=("state_check", "env_probe", "strategy_memory", "cognition"),
-        writes=("诊断报告",),
-        allowed=("诊断故障类别与现象", "给出检查清单与下一步建议"),
-        forbidden=("把 OOM/NaN 当作科学否证", "把工程失败写成 negative result"),
-        outputs=("failure_class", "scientific_effect", "failure_advice", "next_action"),
-        stops=("工程原因无法定位时交研究者判断",),
         auto={"signals": ("engineering_failure",), "requires": "engineering_failure_present"},
     ),
     _preset(
@@ -466,11 +367,6 @@ ENFORCEMENT: Tuple[Dict[str, Any], ...] = (
         intent_en="locate evidence/claim/prediction/memory conflicts and route the R10/R11 repair",
         applies_when=("state_check 引用/失效/可信度违规", "支持列表与状态矛盾", "证据已失效仍被引用"),
         reuses=("state_check", "prediction_compare", "cognition"),
-        writes=("诊断报告",),
-        allowed=("列出冲突与最小修复步骤", "指出应走 R10 还是 R11"),
-        forbidden=("自行改 claim 状态", "绕过统一证据资格门", "为了让状态变绿而删除证据"),
-        outputs=("conflicts", "route", "blocked_transitions", "next_action"),
-        stops=("无 R10/R11 授权（HOLD 并交人裁决）",),
         auto={"signals": ("evidence_conflict", "state_integrity"), "requires": "conflict_present"},
     ),
     _preset(
@@ -486,11 +382,6 @@ ENFORCEMENT: Tuple[Dict[str, Any], ...] = (
         intent_en="diagnose the execution environment and dependencies; produce a triage checklist",
         applies_when=("资源或环境类失败", "依赖或环境探测失败"),
         reuses=("env_probe", "prediction_compare", "state_check"),
-        writes=("诊断报告",),
-        allowed=("读环境探测事实", "给出降配/排队/清理方案"),
-        forbidden=("启动或重启 GPU 作业", "把资源失败写成科学结论"),
-        outputs=("blockers", "repair_checklist", "next_action"),
-        stops=("环境问题无法在本地解决时交研究者判断",),
         auto={"signals": ("resource_blocked",), "requires": "resource_failure_present"},
     ),
     _preset(
@@ -505,11 +396,6 @@ ENFORCEMENT: Tuple[Dict[str, Any], ...] = (
         intent_en="rebuild CIE projections after legal revisions; never touches canonical science",
         applies_when=("机制修订或状态迁移后投影过期", "CM 硬诊断出现", "insight/策略投影漂移"),
         reuses=("cognition", "strategy_memory", "state_check"),
-        writes=("cognition/index.json", "cognition/context-brief.md"),
-        allowed=("重建投影", "报告降级/失效传播结果"),
-        forbidden=("修改 canonical 科学事实", "用投影覆盖 state", "把自评写进支持等级"),
-        outputs=("rebuilt", "downgraded", "stale", "canonical_untouched"),
-        stops=("重建后仍漂移（交人裁决）",),
         auto={"signals": ("memory_drift",), "requires": "hard_cm_diagnostic"},
     ),
     _preset(
@@ -523,11 +409,6 @@ ENFORCEMENT: Tuple[Dict[str, Any], ...] = (
         intent_en="read-only health report over pseudo-progress, repetition, stagnation and drift",
         applies_when=("定期体检", "怀疑伪进展", "恢复动作前后对照"),
         reuses=("cognition", "prediction_compare", "strategy_memory", "state_check"),
-        writes=("体检报告",),
-        allowed=("汇总机器可读信号", "给出恢复建议与优先级"),
-        forbidden=("执行实验", "改 canonical state", "自行触发恢复动作"),
-        outputs=("signals", "verdict", "recommended_preset", "hold_reason"),
-        stops=("报告输出即停",),
         auto={"signals": ("pseudo_progress", "stagnation"), "requires": "always_available"},
     ),
     # --- C. self-evolution ----------------------------------------------------
@@ -543,12 +424,6 @@ ENFORCEMENT: Tuple[Dict[str, Any], ...] = (
         intent_en="update authorised strategy memory from history and prove the next recommendation changes",
         applies_when=("同一算子/菜单累计失败", "预测-干预校准偏差", "策略修订间隔到达"),
         reuses=("strategy_memory", "research_replay", "cognition"),
-        writes=("策略修订（append-only 修订日志）",),
-        allowed=("更新算子先验与菜单排序", "记录改变量"),
-        forbidden=("改 Research Contract/锚点", "改证据门禁或 skill 源码", "永久封禁算子"),
-        outputs=("priors_before", "priors_after", "recommendation_before", "recommendation_after",
-                 "changed_decision"),
-        stops=("无可信历史（NO_CHANGE）", "改变会越过证据标准（拒绝）"),
         auto={"signals": ("evolution_due",), "requires": "operator_history_present"},
     ),
     _preset(
@@ -564,11 +439,6 @@ ENFORCEMENT: Tuple[Dict[str, Any], ...] = (
         intent_en="measure portfolio concentration on existing structural axes and rebalance menus",
         applies_when=("单一岛屿/算子占比过高", "结构签名过于集中", "探索下限未被满足"),
         reuses=("strategy_memory", "cognition", "state_check"),
-        writes=("策略修订（append-only 修订日志）",),
-        allowed=("调整岛屿/算子探索权重", "要求至少一个新轴候选"),
-        forbidden=("删除既有候选", "永久封禁岛屿/算子", "绕过 V13/V15/V16"),
-        outputs=("concentration_before", "concentration_after", "menus_changed", "changed_decision"),
-        stops=("已满足多样性下限（NO_CHANGE）",),
         auto={"signals": ("portfolio_convergence",), "requires": "concentration_above_threshold"},
     ),
     _preset(
@@ -583,11 +453,6 @@ ENFORCEMENT: Tuple[Dict[str, Any], ...] = (
         intent_en="compare strategy variants on leak-checked replay cases, per dimension only",
         applies_when=("策略改动后需要回归验证", "怀疑自进化无效"),
         reuses=("research_replay", "strategy_memory", "cognition"),
-        writes=("回放报告",),
-        allowed=("运行回放与消融", "报告每维指标、样本量与不可评维度"),
-        forbidden=("触碰隐藏答案", "把合成回放当作真实科研能力", "输出加权总分"),
-        outputs=("per_dimension", "sample_size", "undifferentiated_arms", "limitations"),
-        stops=("样本不足时明确拒绝下结论",),
         auto={"signals": ("evolution_due",), "requires": "strategy_revision_pending"},
     ),
 )
@@ -614,14 +479,11 @@ REGISTRY_TRIGGER_SIGNALS: Dict[str, str] = {
     "event": "context_drift",
 }
 
-
 def skill_root() -> Path:
     return Path(__file__).resolve().parent.parent
 
-
 def registry_path(root: Optional[Path] = None) -> Path:
     return (root or skill_root()) / REGISTRY_NAME
-
 
 def load_registry(root: Optional[Path] = None) -> Dict[str, Any]:
     """Read the provided registry. Missing or malformed is reported, not raised."""
@@ -634,16 +496,13 @@ def load_registry(root: Optional[Path] = None) -> Dict[str, Any]:
         return {"schema_version": None, "base_contract": SHARED_CONTRACT_NAME, "presets": []}
     return payload if isinstance(payload, dict) else {"presets": []}
 
-
 def _is_cjk(text: str) -> bool:
     return any("\u4e00" <= char <= "\u9fff" for char in text)
-
 
 #: Privileges a user preset may auto-start on its own: work that cannot change science or
 #: consume resources. Discovery/strategy/execution are only ever *recommended*; v3.0 has no
 #: loop authorization that could promote them.
 AUTO_SAFE_PRIVILEGES: Tuple[str, ...] = ("read_only", "derived", "advisory")
-
 
 def may_auto_start(preset: Dict[str, Any]) -> bool:
     """Whether a registry-level event trigger may start this preset without further consent."""
@@ -651,23 +510,20 @@ def may_auto_start(preset: Dict[str, Any]) -> bool:
         return True
     return scope_privilege(preset.get("execution_scope")) in AUTO_SAFE_PRIVILEGES
 
-
 def scope_privilege(scope: Any) -> str:
     """The frozen privilege tier of a registry scope label."""
     return SCOPE_PRIVILEGE.get(str(scope), "read_only")
 
-
 def scope_rank(preset: Dict[str, Any]) -> int:
     return PRIVILEGE_RANK[scope_privilege(preset.get("execution_scope"))]
 
-
-def _merge_registry(enforcement: Tuple[Dict[str, Any], ...]) -> Tuple[Dict[str, Any], ...]:
+def _merge_registry(specs: Tuple[Dict[str, Any], ...]) -> Tuple[Dict[str, Any], ...]:
     """Overlay the provided registry onto the enforcement table, per preset id."""
     registry = load_registry()
     by_id = {item.get("preset_id"): item for item in registry.get("presets") or []
              if isinstance(item, dict) and item.get("preset_id")}
     merged: List[Dict[str, Any]] = []
-    for base in enforcement:
+    for base in specs:
         entry = dict(base)
         record = by_id.get(base["id"]) or {}
         if record:
@@ -700,10 +556,7 @@ def _merge_registry(enforcement: Tuple[Dict[str, Any], ...]) -> Tuple[Dict[str, 
             privilege = scope_privilege(entry["execution_scope"])
             auto = {
                 "signals": (signal,),
-                "requires": (f"registry trigger={entry['registry_trigger']}；权限层 {privilege}"
-                             + ("（只作建议，需用户确认后才启动）"
-                                if privilege in ("discovery", "strategy", "execute")
-                                else "（可直接自动触发；不改科学事实）")),
+                "note": f"registry trigger={entry['registry_trigger']}；信号只作建议",
                 "mode": "recover" if privilege in ("read_only", "derived", "advisory")
                 else "recommend",
             }
@@ -711,8 +564,7 @@ def _merge_registry(enforcement: Tuple[Dict[str, Any], ...]) -> Tuple[Dict[str, 
         merged.append(entry)
     return tuple(merged)
 
-
-PRESETS: Tuple[Dict[str, Any], ...] = _merge_registry(ENFORCEMENT)
+PRESETS: Tuple[Dict[str, Any], ...] = _merge_registry(PRESET_SPECS)
 
 PRESET_IDS: Tuple[str, ...] = tuple(preset["id"] for preset in PRESETS)
 
@@ -723,15 +575,12 @@ PROTOCOL_SECTIONS: Tuple[str, ...] = (
     "## 8. 状态写回", "## 9. 停止、失败与恢复",
 )
 
-
 def presets_by_id() -> Dict[str, Dict[str, Any]]:
     return {preset["id"]: preset for preset in PRESETS}
-
 
 def scope_rank(preset: Dict[str, Any]) -> int:
     """Safety rank of a preset, used to resolve ambiguity toward the safer protocol."""
     return PRIVILEGE_RANK[scope_privilege(preset["execution_scope"])]
-
 
 # ---------------------------------------------------------------------------
 # Registry ↔ protocol parity
@@ -776,7 +625,7 @@ def registry_errors(root: Optional[Path] = None) -> List[Diagnostic]:
                         failures.append(Diagnostic(
                             "PR1", path, f"别名 {value!r} 与 {seen_aliases[key]} 冲突"))
                     seen_aliases[key] = preset_id
-        for field in ("reuses", "writes", "allowed", "forbidden", "outputs", "stops", "requires"):
+        for field in ("reuses", "applies_when"):
             if not isinstance(preset.get(field), tuple) or not preset[field]:
                 failures.append(Diagnostic("PR2", path, f"{field} 必须是非空元组"))
         for name in preset.get("reuses", ()):
@@ -797,7 +646,7 @@ def registry_errors(root: Optional[Path] = None) -> List[Diagnostic]:
             if preset.get("auto") is not None and preset["auto"].get("mode") == "recover" \
                     and not may_auto_start(preset):
                 failures.append(Diagnostic(
-                    "PR2", path, "该预设的权限层不得自动执行，只能 recommend"))
+                    "PR2", path, "该预设只作建议，不自动执行"))
         auto = preset.get("auto")
         if auto is not None:
             if not isinstance(auto, dict) or not isinstance(auto.get("signals"), tuple) \
@@ -808,14 +657,12 @@ def registry_errors(root: Optional[Path] = None) -> List[Diagnostic]:
                     if signal not in SIGNAL_IDS:
                         failures.append(Diagnostic(
                             "PR2", path, f"未知信号 {signal!r}；必须是 {list(SIGNAL_IDS)} 之一"))
-                if not isinstance(auto.get("requires"), str) or not auto["requires"].strip():
-                    failures.append(Diagnostic("PR2", path, "auto.requires 必须说明触发前提"))
                 if auto.get("mode") not in ("recover", "recommend"):
                     failures.append(Diagnostic("PR2", path, "auto.mode 必须是 recover 或 recommend"))
                 if auto.get("mode") == "recover" and not may_auto_start(preset):
                     failures.append(Diagnostic(
                         "PR2", path,
-                        "该 user 预设的权限层不得自动执行，只能 recommend"))
+                        "该 user 预设只作建议，不自动执行"))
         protocol = preset.get("protocol")
         if not isinstance(protocol, str) or not protocol.startswith(f"{PROTOCOLS_DIRNAME}/"):
             failures.append(Diagnostic("PR3", path, f"protocol 必须是 {PROTOCOLS_DIRNAME}/<name>.md"))
@@ -883,7 +730,6 @@ def registry_errors(root: Optional[Path] = None) -> List[Diagnostic]:
         failures.append(Diagnostic("PR3", SHARED_CONTRACT_NAME, "缺少跨预设共同契约"))
     return cg._dedupe(failures)
 
-
 # ---------------------------------------------------------------------------
 # Intent matching
 # ---------------------------------------------------------------------------
@@ -893,12 +739,10 @@ def normalize_intent_text(text: Any) -> str:
         return ""
     return " ".join(text.split()).casefold()
 
-
 def _clause_start(text: str, index: int) -> int:
     """Where the clause containing `index` begins."""
     boundaries = [text.rfind(separator, 0, index) for separator in CLAUSE_SEPARATORS]
     return max(boundaries, default=-1) + 1
-
 
 def _negated(text: str, start: int, token: str) -> bool:
     """Whether a match beginning at `start` is inside the scope of a negation.
@@ -910,7 +754,6 @@ def _negated(text: str, start: int, token: str) -> bool:
     begin = max(_clause_start(text, start), start - window)
     prefix = text[begin:start]
     return any(negation in prefix for negation in NEGATION_PREFIXES)
-
 
 def _intent_candidates(text: str) -> List[Dict[str, Any]]:
     """Score every preset against the message. No model, no embedding: literal rules only."""
@@ -948,7 +791,6 @@ def _intent_candidates(text: str) -> List[Dict[str, Any]]:
     found.sort(key=lambda item: (-item["current_weight"], item["preset_id"]))
     return found
 
-
 def _negated_presets(text: str) -> List[str]:
     """Presets that the message names but explicitly refuses."""
     normalized = normalize_intent_text(text)
@@ -963,11 +805,9 @@ def _negated_presets(text: str) -> List[str]:
                 break
     return sorted(set(refused))
 
-
 def _has_phase_entry(text: str) -> bool:
     normalized = normalize_intent_text(text)
     return "phase=r" in normalized or "phase=r" in normalized.replace(" ", "")
-
 
 def _is_descriptive(text: str) -> bool:
     normalized = normalize_intent_text(text)
@@ -975,14 +815,12 @@ def _is_descriptive(text: str) -> bool:
         return False
     return any(marker in normalized for marker in DESCRIPTIVE_MARKERS)
 
-
 def _entry_from_text(text: str) -> Optional[str]:
     normalized = normalize_intent_text(text)
     for entry in ENTRIES:
         if entry in normalized:
             return entry
     return None
-
 
 def resolve(
     text: Any,
@@ -1033,6 +871,7 @@ def resolve(
         "expert_phase": phase,
         "action": "HOLD",
         "hold_reason": None,
+        "task_executable_without_preset": True,
     }
 
     def select(preset: Dict[str, Any], trigger: str, reason: str, confidence: float) -> Dict[str, Any]:
@@ -1098,7 +937,6 @@ def resolve(
                     "reason": "没有命中任何预设；请说明目标或直接给出 preset id"})
     return payload
 
-
 # ---------------------------------------------------------------------------
 # Machine-readable signals (the trigger engine's only inputs)
 # ---------------------------------------------------------------------------
@@ -1123,7 +961,6 @@ PORTFOLIO_CONCENTRATION = 0.7
 #: Minimum live candidates before convergence is meaningful.
 PORTFOLIO_MIN_CANDIDATES = 3
 
-
 def _text_of(value: Any) -> str:
     if isinstance(value, str):
         return value.casefold()
@@ -1132,7 +969,6 @@ def _text_of(value: Any) -> str:
     if isinstance(value, dict):
         return " ".join(_text_of(item) for item in value.values())
     return ""
-
 
 def failure_classification(state: Dict[str, Any]) -> Dict[str, Any]:
     """Split recorded failures into engineering vs scientific **by their declared kind**.
@@ -1157,11 +993,9 @@ def failure_classification(state: Dict[str, Any]) -> Dict[str, Any]:
     return {"engineering": engineering, "scientific": scientific,
             "unclassified": sorted(unclassified)}
 
-
 def terminal_failed_experiments(state: Dict[str, Any]) -> List[Dict[str, Any]]:
     return [item for item in state.get("experiments") or []
             if isinstance(item, dict) and item.get("status") == "failed"]
-
 
 def _resource_hits(state: Dict[str, Any]) -> List[str]:
     hits: List[str] = []
@@ -1177,7 +1011,6 @@ def _resource_hits(state: Dict[str, Any]) -> List[str]:
         hits.extend(token for token in RESOURCE_TOKENS if token in blob)
     return sorted(set(hits))
 
-
 def _legacy_limit_hits(state: Dict[str, Any]) -> List[str]:
     """旧预算/配额文字出现在哪些记录里（只用于展示为历史信息）。"""
     hits: List[str] = []
@@ -1188,7 +1021,6 @@ def _legacy_limit_hits(state: Dict[str, Any]) -> List[str]:
         hits.extend(token for token in LEGACY_LIMIT_TOKENS if token in blob)
     return hits
 
-
 def _repair_covers(state: Dict[str, Any], experiment_id: str) -> bool:
     for repair in state.get("repairs") or []:
         if not isinstance(repair, dict):
@@ -1196,7 +1028,6 @@ def _repair_covers(state: Dict[str, Any], experiment_id: str) -> bool:
         if experiment_id in [str(item) for item in repair.get("targets") or []]:
             return True
     return False
-
 
 def _portfolio_concentration(state: Dict[str, Any]) -> Dict[str, Any]:
     live = [item for item in state.get("hypotheses") or []
@@ -1211,7 +1042,6 @@ def _portfolio_concentration(state: Dict[str, Any]) -> Dict[str, Any]:
     share = round(counts[top] / len(live), 4)
     return {"live": len(live), "share": share, "top": top, "counts": counts,
             "converged": len(live) >= PORTFOLIO_MIN_CANDIDATES and share > PORTFOLIO_CONCENTRATION}
-
 
 def signal_snapshot(
     state: Dict[str, Any],
@@ -1361,7 +1191,6 @@ def signal_snapshot(
     }
     return signals
 
-
 def _strategy_updates(
     state: Dict[str, Any],
     index: Optional[Dict[str, Any]],
@@ -1378,13 +1207,11 @@ def _strategy_updates(
     updates = payload.get("updates") if isinstance(payload, dict) else None
     return [item for item in updates or [] if isinstance(item, dict)]
 
-
 def signal_fingerprint(signals: Dict[str, Any], preset_id: str) -> str:
     """A stable identity for "this recovery, on this situation"."""
     relevant = {key: value for key, value in signals.items() if not key.startswith("_")}
     return cg.digest_of({"preset": preset_id, "signals": relevant,
                          "state_version": (signals.get("_snapshot") or {}).get("state_version")})
-
 
 # ---------------------------------------------------------------------------
 # Recovery ledger (advisory history, no guard)
@@ -1392,7 +1219,6 @@ def signal_fingerprint(signals: Dict[str, Any], preset_id: str) -> str:
 
 def ledger_path(cognition_dir: Path) -> Path:
     return cognition_dir / RECOVERY_LOG_NAME
-
 
 def load_ledger(path: Path) -> Tuple[List[Dict[str, Any]], List[Diagnostic]]:
     records: List[Dict[str, Any]] = []
@@ -1414,12 +1240,10 @@ def load_ledger(path: Path) -> Tuple[List[Dict[str, Any]], List[Diagnostic]]:
             records.append(record)
     return records, diagnostics
 
-
 def append_ledger(path: Path, entry: Dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
-
 
 # ---------------------------------------------------------------------------
 # The trigger engine
@@ -1444,7 +1268,6 @@ AUTO_SIGNAL_MAP: Dict[str, str] = {
 #: Signals that must never be routed to a *scientific* recovery: fixing the run first.
 SAFETY_FIRST = ("evidence_conflict", "state_integrity", "context_drift", "memory_drift")
 
-
 def _signal_fired(signals: Dict[str, Any], signal_id: str) -> bool:
     value = signals.get(signal_id)
     if not isinstance(value, dict):
@@ -1454,7 +1277,6 @@ def _signal_fired(signals: Dict[str, Any], signal_id: str) -> bool:
     if signal_id == "memory_drift":
         return bool(value.get("detected"))
     return bool(value.get("detected"))
-
 
 def trigger(
     state: Dict[str, Any],
@@ -1487,6 +1309,7 @@ def trigger(
         "action": "HOLD",
         "hold_reason": None,
         "reason": "",
+        "task_continues_without_trigger": True,
     }
     if not signals["state_integrity"]["ok"]:
         payload.update({
@@ -1511,14 +1334,13 @@ def trigger(
             or scope_privilege(preset["execution_scope"]) != "read_only",
             "recommended_only": recommended_only,
             "reason": _signal_reason(signals, signal_id),
-            "allowed": not recommended_only,
-            "blocked_by": "recommended_only" if recommended_only else None,
+            "selectable": not recommended_only,
             "fingerprint": signal_fingerprint(signals, preset["id"]),
         }
         if signal_id == "evolution_due" and preset["id"] == "discovery-replay":
             candidate["note"] = "先做策略进化，回放用于验证其效果"
         payload["candidates"].append(candidate)
-        if payload["selected"] is None and candidate["allowed"]:
+        if payload["selected"] is None and candidate["selectable"]:
             payload["selected"] = candidate
     if payload["selected"] is None:
         suggested = [item for item in payload["candidates"] if item.get("recommended_only")]
@@ -1532,7 +1354,6 @@ def trigger(
         return payload
     payload.update({"action": "RECOVER", "reason": payload["selected"]["reason"]})
     return payload
-
 
 def _signal_reason(signals: Dict[str, Any], signal_id: str) -> str:
     value = signals.get(signal_id) or {}
@@ -1559,53 +1380,92 @@ def _signal_reason(signals: Dict[str, Any], signal_id: str) -> str:
         return "策略修订待应用：" + "、".join(value.get("operators") or [])
     return signal_id
 
-
 # ---------------------------------------------------------------------------
 # Project context and the sixteen protocols
 # ---------------------------------------------------------------------------
 
-def project_context(state_path: Path, cognition_dir: Optional[Path] = None) -> Dict[str, Any]:
-    """Everything a preset may need, read through existing loaders.
+class _LazyContext(dict):
+    """A context whose auxiliary inputs are read only when a handler actually asks for them.
 
-    Only the canonical state is required. Revisions, insight cards, scheduler telemetry,
-    audits, the cognitive index and the recovery ledger are **optional auxiliary inputs**:
-    each is read defensively so a corrupt or missing auxiliary file cannot stop an
-    unrelated research call. Genuine canonical-state problems still raise.
+    The canonical state and storage roots are always resolved. Revisions, insight cards,
+    Scheduler telemetry, structural-equivalence audits, the full cognitive index, the
+    recovery ledger and the canonical digest have lazy loaders. Reading `context["scheduler"]`
+    does not force cards, the index or the ledger; a corrupt source only affects its own key and
+    leaves every other trusted input intact.
+    """
+
+    def __init__(self, base: Dict[str, Any], loaders: Dict[str, Any], diagnostics: List[Any]):
+        super().__init__(base)
+        self._loaders = loaders
+        self._diagnostics = diagnostics
+        self._resolved: set = set()
+
+    def _resolve(self, key: str) -> None:
+        if key in self or key in self._resolved:
+            return
+        loader = self._loaders.get(key)
+        if loader is None:
+            return
+        self._resolved.add(key)
+        try:
+            value = loader()
+        except (cg.CognitionError, OSError, UnicodeDecodeError, ValueError, KeyError, TypeError) as exc:
+            value = None
+            self._diagnostics.append(
+                Diagnostic("PR14", "cognition", f"{key} 可选辅助输入不可用：{exc}"))
+        super().__setitem__(key, value)
+
+    def __getitem__(self, key: str) -> Any:
+        self._resolve(key)
+        return super().__getitem__(key)
+
+    def get(self, key: str, default: Any = None) -> Any:
+        self._resolve(key)
+        return super().get(key, default)
+
+    def __setitem__(self, key: str, value: Any) -> None:
+        self._resolved.add(key)
+        super().__setitem__(key, value)
+
+
+def _load_revisions(cognition_dir: Path) -> List[Any]:
+    revisions, _ = cg.load_revisions(cognition_dir / cg.REVISIONS_NAME)
+    return revisions
+
+
+def _load_cards(cognition_dir: Path) -> List[Dict[str, Any]]:
+    cards, _ = cg.load_insight_cards(Path(cognition_dir) / cg.INSIGHT_CARDS_NAME)
+    return cards
+
+
+def _load_scheduler_optional(state_path: Path) -> Optional[Dict[str, Any]]:
+    try:
+        return cg.load_scheduler(Path(state_path).parent / cg.SCHEDULER_NAME, strict=False)
+    except (cg.CognitionError, OSError, ValueError, TypeError):
+        return None
+
+
+def _load_audits(state: Dict[str, Any], state_path: Path) -> Dict[str, Dict[str, Any]]:
+    import prediction_compare as pc
+    try:
+        audits, _ = pc.load_audits(state, Path(state_path).parent)
+    except (OSError, ValueError, cg.CognitionError):
+        return {}
+    return audits
+
+
+def project_context(state_path: Path, cognition_dir: Optional[Path] = None) -> Dict[str, Any]:
+    """Minimal context plus explicitly loaded optional capabilities.
+
+    Only `research-state.json` is required. Everything else is loaded the first time a handler
+    reads the corresponding key; a corrupt auxiliary source affects that key only. Genuine
+    canonical-state problems and storage-root ambiguity still raise.
     """
     state = cg.load_state(state_path)
     cognition_dir = cognition_dir or cg.cognition_dir_for(state_path)
+    state_path = Path(state_path)
     diagnostics: List[Any] = []
-    try:
-        revisions, revision_diagnostics = cg.load_revisions(cognition_dir / cg.REVISIONS_NAME)
-        diagnostics.extend(revision_diagnostics)
-    except (cg.CognitionError, OSError, UnicodeDecodeError) as exc:
-        revisions = []
-        diagnostics.append(Diagnostic("PR12", "cognition", f"修订日志不可用：{exc}"))
-    try:
-        cards, scheduler, audits = cg.projection_inputs(state, state_path.parent)
-    except (cg.CognitionError, OSError, UnicodeDecodeError, ValueError) as exc:
-        cards, scheduler, audits = [], None, {}
-        diagnostics.append(Diagnostic("PR13", "cognition", f"辅助输入不可用：{exc}"))
-    try:
-        index, index_diagnostics = cg.full_index(
-            state, revisions, cg.route_of(state_path), cards, scheduler, audits)
-        diagnostics.extend(index_diagnostics)
-    except (cg.CognitionError, OSError, UnicodeDecodeError, ValueError, KeyError) as exc:
-        index = {}
-        diagnostics.append(Diagnostic("PR14", "cognition", f"认知索引不可用：{exc}"))
-    try:
-        ledger, ledger_diagnostics = load_ledger(ledger_path(cognition_dir))
-        diagnostics.extend(ledger_diagnostics)
-    except (OSError, ValueError):
-        ledger = []
-    index_path = cognition_dir / cg.INDEX_NAME
-    index_on_disk: Optional[Dict[str, Any]] = None
-    if index_path.is_file():
-        try:
-            parsed = json.loads(index_path.read_text(encoding="utf-8"))
-            index_on_disk = parsed if isinstance(parsed, dict) else None
-        except (json.JSONDecodeError, UnicodeDecodeError):
-            index_on_disk = None
+
     # Storage-root ambiguity/invalidity is a real structural problem, not an execution gate.
     try:
         import rlp_paths as _rlp
@@ -1624,16 +1484,64 @@ def project_context(state_path: Path, cognition_dir: Optional[Path] = None) -> D
                 raise _rlp.AmbiguousStorageRoot(_report["reason"])
             if _report["status"] == _rlp.RUNTIME_STATUS_INVALID:
                 raise _rlp.InvalidStorageRoot(_report["reason"])
-    return {
-        "state_path": state_path, "route_dir": state_path.parent, "cognition_dir": cognition_dir,
+
+    base: Dict[str, Any] = {
+        "state_path": state_path,
+        "route_dir": state_path.parent,
+        "cognition_dir": cognition_dir,
         "project_root": project_root,
-        "state": state, "revisions": revisions, "cards": cards, "scheduler": scheduler,
-        "audits": audits, "index": index, "index_on_disk": index_on_disk,
-        "index_missing": index_on_disk is None,
+        "state": state,
         "diagnostics": diagnostics,
-        "records": ledger,
-        "canonical_digest": cg.digest_of(state),
     }
+    def combined_index() -> Dict[str, Any]:
+        revisions = context.get("revisions") or []
+        cards = context.get("cards") or []
+        scheduler = context.get("scheduler")
+        audits = context.get("audits") or {}
+        try:
+            idx, diags = cg.full_index(state, revisions, cg.route_of(state_path),
+                                       cards, scheduler, audits)
+        except (cg.CognitionError, OSError, UnicodeDecodeError, ValueError, KeyError, TypeError) as exc:
+            diagnostics.append(Diagnostic("PR14", "cognition", f"认知索引不可用：{exc}"))
+            return {}
+        diagnostics.extend(diags)
+        return idx
+
+    def index_on_disk() -> Optional[Dict[str, Any]]:
+        path = Path(cognition_dir) / cg.INDEX_NAME
+        if not path.is_file():
+            return None
+        try:
+            parsed = json.loads(path.read_text(encoding="utf-8"))
+            return parsed if isinstance(parsed, dict) else None
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            return None
+
+    def ledger() -> List[Any]:
+        records, diags = load_ledger(ledger_path(Path(cognition_dir)))
+        diagnostics.extend(diags)
+        return records
+
+    loaders: Dict[str, Any] = {
+        "revisions": lambda: _load_revisions(Path(cognition_dir)),
+        "cards": lambda: _load_cards(Path(cognition_dir)),
+        "scheduler": lambda: _load_scheduler_optional(state_path),
+        "audits": lambda: _load_audits(state, state_path),
+        "index": combined_index,
+        "index_on_disk": index_on_disk,
+        "records": ledger,
+        "canonical_digest": lambda: cg.digest_of(state),
+    }
+    context = _LazyContext(base, loaders, diagnostics)
+
+    # Derived keys need their own loader wrappers.
+    def index_missing() -> bool:
+        return context.get("index_on_disk") is None
+    loaders["index_missing"] = index_missing
+
+    # Keep the local name for the combined-index closure.
+    context._loaders = loaders
+    return context
 
 
 def _scheduler_priority(scheduler: Any, action: Any) -> Dict[str, Any]:
@@ -1646,7 +1554,6 @@ def _scheduler_priority(scheduler: Any, action: Any) -> Dict[str, Any]:
             return dict(priority) if isinstance(priority, dict) else {}
     return {}
 
-
 def _result(preset: Dict[str, Any], status: str, **kw: Any) -> Dict[str, Any]:
     payload: Dict[str, Any] = {
         "preset_id": preset["id"], "status": status, "protocol": preset["protocol"],
@@ -1658,16 +1565,19 @@ def _result(preset: Dict[str, Any], status: str, **kw: Any) -> Dict[str, Any]:
     payload["_schema"] = SCHEMA_ROUTER
     return payload
 
-
 def _rec_key(recommendation: Dict[str, Any]) -> Dict[str, Any]:
     return {"menu": recommendation.get("menu"), "operator": recommendation.get("operator"),
             "island": recommendation.get("island"), "shift": recommendation.get("shift")}
-
 
 def _recommend(ctx: Dict[str, Any], revisions: Optional[Sequence[Dict[str, Any]]] = None
                ) -> Dict[str, Any]:
     return sm.recommend_strategy(ctx["state"], ctx["index"], ctx["scheduler"],
                                  list(revisions if revisions is not None else ctx["revisions"]))
+
+def _tag_transition_advice(state: Dict[str, Any], ctx: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Optional MMS `transition_menu`, only when a caller explicitly holds a TAG state."""
+    menu = _mms_menu(state, ctx)
+    return {"transition_menu": menu} if menu else None
 
 
 def _mms_menu(state: Dict[str, Any], ctx: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -1684,14 +1594,12 @@ def _mms_menu(state: Dict[str, Any], ctx: Dict[str, Any]) -> Optional[Dict[str, 
     except Exception:                                    # a menu must never break the loop
         return None
 
-
 #: The only loop-step status in v3.0. The loop gives advice; it never approves or blocks work.
 LOOP_STEP_STATUS = "ok"
 
 #: Experiment statuses that mean "the execution stopped before it produced a scientific
 #: completion". They are reported as a note, never as a hold condition.
 STOPPED_EXPERIMENT_STATUSES: Tuple[str, ...] = ("stopped", "aborted", "incomplete")
-
 
 def _stopped_experiment_ids(experiments: Sequence[Dict[str, Any]]) -> List[str]:
     """Ids of experiments that were stopped/aborted without a scientific completion."""
@@ -1706,7 +1614,6 @@ def _stopped_experiment_ids(experiments: Sequence[Dict[str, Any]]) -> List[str]:
         if any(str(item) in STOPPED_EXPERIMENT_STATUSES for item in candidates if item):
             stopped.append(str(experiment.get("id")))
     return sorted(set(stopped))
-
 
 def _advisory_step(phase: str, step: str, action: str, *,
                    notes: Optional[Sequence[str]] = None,
@@ -1725,7 +1632,6 @@ def _advisory_step(phase: str, step: str, action: str, *,
     }
     payload.update(kw)
     return payload
-
 
 def _loop_step(ctx: Dict[str, Any], *,
                strategy_choice: Optional[str] = None) -> Dict[str, Any]:
@@ -1869,7 +1775,6 @@ def _loop_step(ctx: Dict[str, Any], *,
         **base(suggestions=suggestions or ["按需调用所需科研能力；不要求固定阶段或调度记录"],
                candidate_actions=[]))
 
-
 def _atomic_write_json(path: Path, value: Any) -> None:
     """Write JSON through a pending file plus `os.replace`, so a reader never sees a partial
     scheduler telemetry file."""
@@ -1879,7 +1784,6 @@ def _atomic_write_json(path: Path, value: Any) -> None:
     pending.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n",
                        encoding="utf-8")
     os.replace(pending, path)
-
 
 def _route_name(state_path: Path) -> str:
     """The route directory name, never the empty string.
@@ -1892,7 +1796,6 @@ def _route_name(state_path: Path) -> str:
     if not resolved.is_absolute():
         resolved = Path.cwd() / resolved
     return resolved.parent.name
-
 
 def scoped_policy_state(ctx: Dict[str, Any]) -> Dict[str, Any]:
     """The ACTIVE Skill-RSI scoped policy (if any) and the adapter advice it produces.
@@ -1920,7 +1823,6 @@ def scoped_policy_state(ctx: Dict[str, Any]) -> Dict[str, Any]:
     return {"candidate": candidate, "advice": advice, "records": records, "tampered": False,
             "diagnostics": [], "level": standing["level"], "approved": standing["approved"],
             "approver": standing.get("approver")}
-
 
 def strategy_dispatch(ctx: Dict[str, Any]) -> Dict[str, Any]:
     """Resolve the action the loop should dispatch, through the existing adapter.
@@ -2013,7 +1915,6 @@ def strategy_dispatch(ctx: Dict[str, Any]) -> Dict[str, Any]:
             "approver": policy.get("approver"),
             "source": "active_scoped_policy" if applied else "scheduler",
             "reason": reason, "recorded": None}
-
 
 def _handle_research_loop(ctx: Dict[str, Any], apply: bool) -> Dict[str, Any]:
     preset = presets_by_id()["research-loop"]
@@ -2144,9 +2045,7 @@ def _handle_research_loop(ctx: Dict[str, Any], apply: bool) -> Dict[str, Any]:
                       "tampered": bool(policy.get("tampered")),
                       "diagnostics": dispatch.get("diagnostics") or [],
                       "dispatched_action": step.get("dispatched_action"),
-                      "strategy_overrode_scheduler": strategy_changed},
-                  "tag": ({"transition_menu": _mms_menu(ctx["state"], ctx)}
-                          if (ctx.get("index") or {}).get("mechanisms") else None)},
+                      "strategy_overrode_scheduler": strategy_changed}},
         decision={"next_action": next_action,
                   "consumes_previous_decision": bool(guidance and not guidance["stale"]),
                   "step": step["step"],
@@ -2169,10 +2068,8 @@ def _handle_research_loop(ctx: Dict[str, Any], apply: bool) -> Dict[str, Any]:
         writes=writes, changed_decision=strategy_changed,
         next_action=next_action, hold_reason=None)
 
-
 REPRESENTATION_AXES: Tuple[str, ...] = ("object", "variable", "assumption", "objective",
                                         "constraint")
-
 
 def _current_representation(ctx: Dict[str, Any]) -> Dict[str, Any]:
     state = ctx["state"]
@@ -2195,7 +2092,6 @@ def _current_representation(ctx: Dict[str, Any]) -> Dict[str, Any]:
                                                   state.get("hypotheses") or []
                                                   if isinstance(item, dict)]}),
     }
-
 
 def _handle_paradigm_escape(ctx: Dict[str, Any], apply: bool) -> Dict[str, Any]:
     """Representation Reset: five axes, grounded in this project's canonical material.
@@ -2277,7 +2173,6 @@ def _handle_paradigm_escape(ctx: Dict[str, Any], apply: bool) -> Dict[str, Any]:
                    next_action="按 5 个面重建模并提交结构等价审计",
                    hold_reason=None if status == "OK" else "not_actionable")
 
-
 def _handle_research_recovery(ctx: Dict[str, Any], apply: bool) -> Dict[str, Any]:
     preset = presets_by_id()["research-recovery"]
     import legacy_handoff as lh
@@ -2320,7 +2215,6 @@ def _handle_research_recovery(ctx: Dict[str, Any], apply: bool) -> Dict[str, Any
                    changed_decision=None, next_action=_loop_step(ctx)["action"],
                    hold_reason=None)
 
-
 def _handle_scientific_replanning(ctx: Dict[str, Any], apply: bool) -> Dict[str, Any]:
     preset = presets_by_id()["scientific-replanning"]
     decision = sm.strategy_decision(ctx["state"], ctx["index"], ctx["scheduler"],
@@ -2359,13 +2253,11 @@ def _handle_scientific_replanning(ctx: Dict[str, Any], apply: bool) -> Dict[str,
                    note=None if (refuted or sci or changed) else
                    "没有需要重规划的项：否证、科学失败与策略顺序都没有变化")
 
-
 def _revision_identity(record: Dict[str, Any]) -> str:
     """Event identity of a strategy revision: kind + subject + state version + payload digest."""
     return cg.digest_of({"kind": record.get("kind"), "subject": record.get("subject"),
                          "at_state_version": record.get("at_state_version"),
                          "after": record.get("after")})
-
 
 def _strategy_revision_records(ctx: Dict[str, Any],
                                updates: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -2391,7 +2283,6 @@ def _strategy_revision_records(ctx: Dict[str, Any],
         })
     return records
 
-
 def _append_strategy_revisions(ctx: Dict[str, Any],
                                updates: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
     """Validate the whole set, then append it atomically. Nothing is written when any record is
@@ -2416,7 +2307,6 @@ def _append_strategy_revisions(ctx: Dict[str, Any],
     with path.open("a", encoding="utf-8") as handle:
         handle.write(payload)
     return {"written": len(fresh), "diagnostics": [], "records": fresh, "skipped": skipped}
-
 
 def _handle_research_audit(ctx: Dict[str, Any], apply: bool) -> Dict[str, Any]:
     preset = presets_by_id()["research-audit"]
@@ -2462,7 +2352,6 @@ def _handle_research_audit(ctx: Dict[str, Any], apply: bool) -> Dict[str, Any]:
                    next_action=("把 assurance_proposal 交给 R7 写回" if proposal
                                 else "把 findings 交给 R7 落 assurance[]（本预设不执行 Discovery）"))
 
-
 def _handle_research_review(ctx: Dict[str, Any], apply: bool) -> Dict[str, Any]:
     preset = presets_by_id()["research-review"]
     state = ctx["state"]
@@ -2496,7 +2385,6 @@ def _handle_research_review(ctx: Dict[str, Any], apply: bool) -> Dict[str, Any]:
                    writes=[], changed_decision=None,
                    next_action="由用户选择下一决策；本预设不执行")
 
-
 def _handle_context_drift_recovery(ctx: Dict[str, Any], apply: bool) -> Dict[str, Any]:
     preset = presets_by_id()["context-drift-recovery"]
     signals = signal_snapshot(ctx["state"], scheduler=ctx["scheduler"], index=ctx["index"],
@@ -2526,7 +2414,6 @@ def _handle_context_drift_recovery(ctx: Dict[str, Any], apply: bool) -> Dict[str
                    writes=writes, changed_decision=None,
                    next_action="从磁盘恢复的上下文继续" if reasons else "无需恢复",
                    hold_reason=None)
-
 
 def _handle_stagnation_breaker(ctx: Dict[str, Any], apply: bool) -> Dict[str, Any]:
     preset = presets_by_id()["stagnation-breaker"]
@@ -2567,7 +2454,6 @@ def _handle_stagnation_breaker(ctx: Dict[str, Any], apply: bool) -> Dict[str, An
                    writes=(method_step or {}).get("writes", []),
                    changed_decision=action != "CONTINUE_ATTRIBUTION",
                    next_action=(method_step or {}).get("action") or action)
-
 
 def _handle_experiment_failure_recovery(ctx: Dict[str, Any], apply: bool) -> Dict[str, Any]:
     """Scientific advice after an engineering failure: what failed, what to check, what to try.
@@ -2625,7 +2511,6 @@ def _handle_experiment_failure_recovery(ctx: Dict[str, Any], apply: bool) -> Dic
                    writes=[], changed_decision=None,
                    next_action="按清单排查工程原因并记录根因；是否重跑由研究者决定")
 
-
 def _handle_evidence_conflict_repair(ctx: Dict[str, Any], apply: bool) -> Dict[str, Any]:
     preset = presets_by_id()["evidence-conflict-repair"]
     signals = signal_snapshot(ctx["state"], scheduler=ctx["scheduler"], index=ctx["index"],
@@ -2656,7 +2541,6 @@ def _handle_evidence_conflict_repair(ctx: Dict[str, Any], apply: bool) -> Dict[s
                    writes=[], changed_decision=None,
                    next_action="按 R10/R11 的建议修复；本预设不改 canonical",
                    hold_reason=None if conflicts else "no_signal")
-
 
 def _handle_resource_recovery(ctx: Dict[str, Any], apply: bool) -> Dict[str, Any]:
     """Scientific advice about an execution-environment or resource failure.
@@ -2694,7 +2578,6 @@ def _handle_resource_recovery(ctx: Dict[str, Any], apply: bool) -> Dict[str, Any
                    next_action="按清单排查环境；本预设不启动作业",
                    hold_reason=None if status == "OK" else "no_signal")
 
-
 def _handle_memory_consolidation(ctx: Dict[str, Any], apply: bool) -> Dict[str, Any]:
     preset = presets_by_id()["memory-consolidation"]
     signals = signal_snapshot(ctx["state"], scheduler=ctx["scheduler"], index=ctx["index"],
@@ -2725,7 +2608,6 @@ def _handle_memory_consolidation(ctx: Dict[str, Any], apply: bool) -> Dict[str, 
                    writes=writes, changed_decision=None,
                    next_action="重建后继续（投影不是科学事实）")
 
-
 def _handle_loop_health_check(ctx: Dict[str, Any], apply: bool) -> Dict[str, Any]:
     preset = presets_by_id()["loop-health-check"]
     signals = signal_snapshot(ctx["state"], scheduler=ctx["scheduler"], index=ctx["index"],
@@ -2752,7 +2634,6 @@ def _handle_loop_health_check(ctx: Dict[str, Any], apply: bool) -> Dict[str, Any
                    writes=[], changed_decision=None,
                    next_action="按 recommended_preset 处理（需用户确认）",
                    hold_reason=decision.get("hold_reason"))
-
 
 def _handle_strategy_evolution(ctx: Dict[str, Any], apply: bool) -> Dict[str, Any]:
     """Advice → decision → dispatch, using the Strategy Decision Adapter.
@@ -2827,7 +2708,6 @@ def _handle_strategy_evolution(ctx: Dict[str, Any], apply: bool) -> Dict[str, An
                    or "无合法动作可重排（HOLD）",
                    hold_reason=None if changed else "not_actionable")
 
-
 def _handle_hypothesis_rebalance(ctx: Dict[str, Any], apply: bool) -> Dict[str, Any]:
     preset = presets_by_id()["hypothesis-rebalance"]
     before = _portfolio_concentration(ctx["state"])
@@ -2863,7 +2743,6 @@ def _handle_hypothesis_rebalance(ctx: Dict[str, Any], apply: bool) -> Dict[str, 
                    writes=writes, changed_decision=changed or before["converged"],
                    next_action="在新轴上生成候选" if before["converged"] else "维持当前组合",
                    hold_reason=None if status == "OK" else "no_signal")
-
 
 def _handle_discovery_replay(ctx: Dict[str, Any], apply: bool) -> Dict[str, Any]:
     preset = presets_by_id()["discovery-replay"]
@@ -2905,7 +2784,6 @@ def _handle_discovery_replay(ctx: Dict[str, Any], apply: bool) -> Dict[str, Any]
                    writes=[], changed_decision=None,
                    next_action="把指标交给 strategy-evolution，不作为科学结论")
 
-
 HANDLERS: Dict[str, Callable[[Dict[str, Any], bool], Dict[str, Any]]] = {
     "research-loop": _handle_research_loop,
     "paradigm-escape": _handle_paradigm_escape,
@@ -2928,7 +2806,6 @@ HANDLERS: Dict[str, Callable[[Dict[str, Any], bool], Dict[str, Any]]] = {
 #: 只有显式进行策略/Skill-RSI 评价时才冻结源码。普通科研调用不产生源码完整性事件。
 SOURCE_FREEZE_PRESETS: frozenset = frozenset({"strategy-evolution"})
 
-
 def inspect(preset_id: str, root: Optional[Path] = None) -> Dict[str, Any]:
     """The full machine-readable contract of one preset."""
     preset = presets_by_id().get(preset_id)
@@ -2940,18 +2817,18 @@ def inspect(preset_id: str, root: Optional[Path] = None) -> Dict[str, Any]:
     if protocol_path.is_file():
         text = protocol_path.read_text(encoding="utf-8")
         sections = [section for section in PROTOCOL_SECTIONS if section in text]
-    return {"_schema": SCHEMA_ROUTER, **preset, "protocol_path": str(protocol_path),
+    visible = {key: preset.get(key) for key in
+               ("id", "name_zh", "name_en", "group", "entry", "trigger", "registry_trigger",
+                "execution_scope", "protocol", "intent_examples", "reuses", "applies_when", "auto")
+               if key in preset}
+    return {"_schema": SCHEMA_ROUTER, **visible, "protocol_path": str(protocol_path),
             "manual_path": "manual", "sections_present": sections,
             "sections_required": list(PROTOCOL_SECTIONS)}
-
 
 # ---------------------------------------------------------------------------
 # 上下文计划：Router 的**真实消费点**
 # ---------------------------------------------------------------------------
 
-#: 权限档 → Context Planner 的授权等级。只有真正的 `execute` 档才给 `execute`；
-#: 探索 / 策略 / 建议档一律降为 `advisory`。上下文计划**不授予**任何权限，
-#: 这里只把 Router 已判定的档位翻译成 Planner 的词汇。
 def _declared_domain(route_dir: Any) -> Optional[str]:
     """读路线/控制根是否显式声明了领域协议。声明不唯一时返回 None（不猜）。"""
     if not route_dir:
@@ -2970,7 +2847,6 @@ def _declared_domain(route_dir: Any) -> Optional[str]:
             if path.stem not in found:
                 found.append(path.stem)
     return found[0] if len(found) == 1 else None
-
 
 def context_gate(preset: Dict[str, Any], context: Dict[str, Any],
                  *, root: Optional[Path] = None) -> Optional[Dict[str, Any]]:
@@ -3001,7 +2877,6 @@ def context_gate(preset: Dict[str, Any], context: Dict[str, Any],
         executed["status"] = "ADVISORY"
     return executed
 
-
 #: 只把计划里**影响阅读**的字段随 payload 返回，不携带任何权限、门禁或预算语义。
 def summarise_plan(payload: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     if not payload:
@@ -3017,7 +2892,6 @@ def summarise_plan(payload: Optional[Dict[str, Any]]) -> Dict[str, Any]:
         "missing": payload.get("missing") or [],
         "not_loaded_count": len(payload.get("not_loaded") or []),
     }
-
 
 def run_preset(
     preset_id: str,
@@ -3114,13 +2988,20 @@ def run_preset(
             payload["status"] = "HOLD"
             payload["hold_reason"] = "skill_source_modified"
 
-    payload["canonical_digest_before"] = context["canonical_digest"]
-    try:
-        payload["canonical_digest_after"] = cg.digest_of(cg.load_state(state_path))
-    except (cg.CognitionError, OSError, UnicodeDecodeError):
+    # Digest is only needed when this call could touch canonical state. A pure read-only
+    # protocol records `canonical_untouched=True` without forcing a digest read.
+    if apply or scope_privilege(preset.get("execution_scope")) != "read_only":
+        payload["canonical_digest_before"] = context["canonical_digest"]
+        try:
+            payload["canonical_digest_after"] = cg.digest_of(cg.load_state(state_path))
+        except (cg.CognitionError, OSError, UnicodeDecodeError):
+            payload["canonical_digest_after"] = None
+        payload["canonical_untouched"] = (payload["canonical_digest_before"]
+                                          == payload["canonical_digest_after"])
+    else:
+        payload["canonical_digest_before"] = None
         payload["canonical_digest_after"] = None
-    payload["canonical_untouched"] = (payload["canonical_digest_before"]
-                                      == payload["canonical_digest_after"])
+        payload["canonical_untouched"] = True
     payload["apply"] = apply
     hard = [item for item in context["diagnostics"] if not cg.is_warning(item.rule)]
     if handler_error is not None:
@@ -3142,7 +3023,6 @@ def run_preset(
         code = EXIT_OK
     return payload, hard, code
 
-
 # ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
@@ -3153,9 +3033,8 @@ class _Parser(argparse.ArgumentParser):
         print(f"argument error: {message}", file=sys.stderr)
         raise SystemExit(EXIT_ERROR)
 
-
 def build_parser() -> argparse.ArgumentParser:
-    parser = _Parser(description="Research preset library, intent router and loop recovery")
+    parser = _Parser(description="Optional research capability catalogue and advisory intent router")
     parser.add_argument("command", nargs="?",
                         choices=["list", "resolve", "inspect", "check", "trigger", "run",
                                  "record", "load"])
@@ -3178,7 +3057,6 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--selftest", action="store_true")
     return parser
 
-
 def _context_from_args(args: argparse.Namespace) -> Dict[str, Any]:
     if not args.state:
         raise SystemExit("argument error: --state is required")
@@ -3192,7 +3070,6 @@ def _context_from_args(args: argparse.Namespace) -> Dict[str, Any]:
             raise SystemExit(EXIT_ENV)
         context["scheduler"] = json.loads(scheduler_path.read_text(encoding="utf-8"))
     return context
-
 
 def op_list(as_json: bool) -> int:
     if as_json:
@@ -3209,7 +3086,6 @@ def op_list(as_json: bool) -> int:
     print(f"\n{len(PRESETS)} presets ({len(PRESET_IDS)} ids)")
     return EXIT_OK
 
-
 def op_resolve(args: argparse.Namespace) -> int:
     context = _context_from_args(args) if args.state else None
     extra: List[Dict[str, Any]] = []
@@ -3218,13 +3094,12 @@ def op_resolve(args: argparse.Namespace) -> int:
                            scheduler=context["scheduler"], revisions=context["revisions"],
                            records=context["records"], index_missing=context["index_missing"],
                            projection=context["index"])
-        extra = [item for item in decision["candidates"] if item["allowed"]]
+        extra = [item for item in decision["candidates"] if item.get("selectable")]
     payload = resolve(args.text, state=(context or {}).get("state"),
                       index=(context or {}).get("index"),
                       scheduler=(context or {}).get("scheduler"), extra_triggers=extra)
     print(json.dumps(payload, ensure_ascii=False, indent=2))
     return EXIT_OK if payload["action"] == "ROUTE" else EXIT_ENV
-
 
 def op_inspect(args: argparse.Namespace) -> int:
     if not args.preset:
@@ -3233,7 +3108,6 @@ def op_inspect(args: argparse.Namespace) -> int:
     payload = inspect(args.preset)
     print(json.dumps(payload, ensure_ascii=False, indent=2))
     return EXIT_OK if "error" not in payload else EXIT_ENV
-
 
 def load_preset_context(preset_id: str, root: Optional[Path] = None
                         ) -> Tuple[Dict[str, Any], int]:
@@ -3297,7 +3171,6 @@ def load_preset_context(preset_id: str, root: Optional[Path] = None
         "status": "PASS" if not problems else "FAIL",
     }, EXIT_OK if not problems else EXIT_HARD)
 
-
 def run_router_fixtures(path: Optional[Path] = None, root: Optional[Path] = None
                         ) -> Dict[str, Any]:
     """Run the provided `router-fixtures.json` through the router (the intent base test)."""
@@ -3324,7 +3197,6 @@ def run_router_fixtures(path: Optional[Path] = None, root: Optional[Path] = None
     return {"status": "PASS" if not failed else "FAIL", "total": len(results),
             "passed": len(results) - len(failed), "failed": failed, "cases": results}
 
-
 def op_load(args: argparse.Namespace) -> int:
     if not args.preset:
         print("argument error: --preset is required", file=sys.stderr)
@@ -3332,7 +3204,6 @@ def op_load(args: argparse.Namespace) -> int:
     payload, code = load_preset_context(args.preset)
     print(json.dumps(payload, ensure_ascii=False, indent=2))
     return code
-
 
 def op_check(args: argparse.Namespace) -> int:
     failures = registry_errors()
@@ -3356,7 +3227,6 @@ def op_check(args: argparse.Namespace) -> int:
             return EXIT_HARD
     return EXIT_OK if not failures else EXIT_HARD
 
-
 def op_trigger(args: argparse.Namespace) -> int:
     context = _context_from_args(args)
     payload = trigger(context["state"], index=context["index_on_disk"],
@@ -3365,7 +3235,6 @@ def op_trigger(args: argparse.Namespace) -> int:
                       projection=context["index"])
     print(json.dumps(payload, ensure_ascii=False, indent=2))
     return EXIT_OK if payload["action"] == "RECOVER" else EXIT_ENV
-
 
 def op_run(args: argparse.Namespace) -> int:
     if not args.preset:
@@ -3381,7 +3250,6 @@ def op_run(args: argparse.Namespace) -> int:
     for diagnostic in diagnostics:
         print(diagnostic.render(), file=sys.stderr)
     return code
-
 
 def op_record(args: argparse.Namespace) -> int:
     if not args.preset:
@@ -3405,7 +3273,6 @@ def op_record(args: argparse.Namespace) -> int:
                      ensure_ascii=False, indent=2))
     append_ledger(ledger_path(context["cognition_dir"]), entry)
     return EXIT_OK
-
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     args = build_parser().parse_args(argv)
@@ -3433,9 +3300,6 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return op_load(args)
     print(f"argument error: unknown command {args.command!r}", file=sys.stderr)
     return EXIT_ERROR
-
-
-
 
 # ---------------------------------------------------------------------------
 # Selftest
@@ -3487,7 +3351,6 @@ def _fixture(tmp: Path) -> Path:
     path = tmp / cg.STATE_NAME
     path.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
     return path
-
 
 def selftest() -> int:
     import tempfile
@@ -3639,7 +3502,6 @@ def selftest() -> int:
 
     print(f"selftest: {'PASS' if failures == 0 else 'FAIL'} ({failures} failures)")
     return EXIT_OK if failures == 0 else EXIT_ERROR
-
 
 if __name__ == "__main__":  # pragma: no cover
     raise SystemExit(main())

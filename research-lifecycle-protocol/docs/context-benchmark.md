@@ -1,4 +1,6 @@
 # Context Benchmark（v2.2.0 前后对比）
+> **历史文档（v2.2.0）：** 本报告记录的 `can_proceed` / `blocked_missing` / `plan_digest` / `budget` / `authorization` 等字段已在 v3.0 删除；当前 Context Planner 只做文档导航。现行接口以 `scripts/context_planner.py` 为准，不要把本文当作现行执行规则。
+
 
 本文件回答一个问题：**每次科研调用要读多少协议文本，改动前后差多少。**
 基线定义与测量限制见 [context-baseline.md](context-baseline.md)，重复的方法口径不在这里复述。

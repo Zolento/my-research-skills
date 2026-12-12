@@ -243,13 +243,15 @@ PROPOSED → SHADOW → REPLAY_EVALUATED → BOUNDED_TRIAL → VALIDATED → ACT
 晋升后的策略只通过**现有 Strategy Decision Adapter**生效：
 
 ```text
+（仅在显式 Skill-RSI 评价任务中）
 policy/ 中 ACTIVE 候选 → advice_from_active_policy() → strategy_memory.strategy_decision()
-    → 在 EIG÷cost 建议顺序内重排候选动作 → research-loop 采纳、拒绝或改写（都如实记录）
+    → 在 EIG÷cost 建议顺序内重排候选动作 → 由科研判断采纳、拒绝或改写（都如实记录）
 ```
 
-`research-loop` 可以把该顺序当建议采用；不采用或无法实施时如实报告 `reason_if_not`，不制造差异。
-执行与否不取决于策略排序：v3.0 没有执行门禁，也没有八级硬优先级。
-策略是否被实际派遣记录在决策轨迹与 `scheduler.strategy_decisions[]` 中。
+普通 `research-loop` 不读取策略存储、不写决策轨迹、不消费 `scheduler.strategy_decisions[]`。
+只有用户明确开展策略评价时，才把采纳与否和结果写入决策轨迹与 `scheduler.strategy_decisions[]`。
+不采用或无法实施时如实报告 `reason_if_not`，不制造差异。执行与否不取决于策略排序：v3.0 没有
+执行门禁，也没有八级硬优先级。
 
 ## 6. 三类 Delta
 

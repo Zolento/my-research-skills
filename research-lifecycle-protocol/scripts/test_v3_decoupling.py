@@ -14,9 +14,12 @@ import json
 import pathlib
 import tempfile
 import unittest
+from unittest import mock
 
 import cognition as cg
+import decision_trajectory as dt
 import legacy_handoff as lh
+import policy_evolution as pe
 import preset_router as pr
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -80,17 +83,75 @@ class TestOptionalInputFailureLocality(DecouplingBase):
         self.assertEqual(code, pr.EXIT_OK)
 
     def test_corrupt_policy_store_does_not_block_research(self):
-        store = self.route / "policy-candidates.jsonl"
+        store = pe.candidates_path(self.state_path)
+        store.parent.mkdir(parents=True, exist_ok=True)
         store.write_bytes(b"\xff\xfe not utf-8")
+        before = store.read_bytes()
         payload, _, code = pr.run_preset("research-loop", self.state_path)
         self.assertNotEqual(payload["status"], "HOLD")
         self.assertEqual(code, pr.EXIT_OK)
+        self.assertFalse(payload["observed"]["scoped_policy"]["applied"])
+        self.assertTrue(any("策略" in note for note in payload["observed"]["notes"]))
+        self.assertEqual(store.read_bytes(), before, "损坏策略文件不得被覆盖")
 
-    def test_corrupt_trajectory_does_not_block_research(self):
-        (self.route / "decision-trajectory.jsonl").write_text("{broken\n", encoding="utf-8")
-        payload, _, code = pr.run_preset("research-loop", self.state_path, apply=True)
+    def test_corrupt_trajectory_is_recorded_but_does_not_block_research(self):
+        state = json.loads(self.state_path.read_text(encoding="utf-8"))
+        state["experiments"] = []
+        state["assurance"] = []
+        self.state_path.write_text(json.dumps(state), encoding="utf-8")
+        version = state.get("state_version")
+        scheduler = {
+            "state_version": version,
+            "next_actions": [
+                {"action": "R1", "type": "repair", "target": "C1", "eig": "high", "cost": "low"},
+                {"action": "R2", "type": "repair", "target": "C1", "eig": "high", "cost": "low"},
+            ],
+            "strategy_decisions": [{"state_version": version, "dispatch": {"action": "R2"}}],
+        }
+        (self.route / cg.SCHEDULER_NAME).write_text(json.dumps(scheduler), encoding="utf-8")
+        dispatch = {
+            "applied": True, "action": "R2", "policy_id": "P-RSI", "level": "L3",
+            "advice": {"scope": {"scope_kind": "local"}}, "decision": None,
+            "conditions_ok": True, "unmet": [], "source": "active_scoped_policy",
+            "tampered": False, "diagnostics": [],
+        }
+        with mock.patch.object(pr, "strategy_dispatch", return_value=dispatch), \
+                mock.patch.object(dt, "append_record",
+                                  side_effect=dt.TrajectoryError("disk full")) as append:
+            payload, _, code = pr.run_preset("research-loop", self.state_path, apply=True)
+        self.assertTrue(append.called, "必须真正尝试写入轨迹")
         self.assertNotEqual(payload["status"], "HOLD")
         self.assertEqual(code, pr.EXIT_OK)
+        self.assertTrue(any("轨迹" in note for note in payload["observed"]["notes"]))
+        self.assertFalse((self.route / dt.TRAJECTORY_NAME).exists(),
+                         "写盘失败不得留下虚假成功记录")
+
+
+    def test_corrupt_scheduler_does_not_discard_valid_cards_or_audits(self):
+        state = json.loads(self.state_path.read_text(encoding="utf-8"))
+        with mock.patch.object(cg, "load_insight_cards",
+                               return_value=([{"id": "CARD-1"}], [])), \
+                mock.patch.object(cg, "load_scheduler", side_effect=ValueError("bad scheduler")), \
+                mock.patch("prediction_compare.load_audits",
+                           return_value=({"A-1": {"verdict": "PASS"}}, [])):
+            cards, scheduler, audits = cg.projection_inputs(state, self.route)
+        self.assertEqual(cards, [{"id": "CARD-1"}], "Scheduler 损坏不得丢弃合法 insight cards")
+        self.assertIsNone(scheduler)
+        self.assertIn("A-1", audits)
+
+    def test_minimal_research_loop_does_not_run_extra_capabilities(self):
+        with mock.patch.object(cg, "full_index", wraps=cg.full_index) as full, \
+                mock.patch("context_planner.plan") as cplan_plan, \
+                mock.patch("source_freeze.SourceFreeze") as freeze, \
+                mock.patch.object(pe, "load_records") as load_records, \
+                mock.patch.object(pr, "load_ledger") as load_ledger:
+            payload, _, code = pr.run_preset("research-loop", self.state_path)
+        self.assertEqual(code, pr.EXIT_OK)
+        self.assertEqual(full.call_count, 0, "最小科研不应构建完整认知索引")
+        cplan_plan.assert_not_called()
+        freeze.assert_not_called()
+        load_records.assert_not_called()
+        load_ledger.assert_not_called()
 
 
 class TestLegacyResume(DecouplingBase):

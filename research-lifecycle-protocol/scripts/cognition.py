@@ -2170,7 +2170,12 @@ def projection_inputs(
         cards, _ = load_insight_cards(cognition_dir / INSIGHT_CARDS_NAME)
     except (CognitionError, OSError, ValueError):
         cards = []
-    scheduler = load_scheduler(route_dir / SCHEDULER_NAME, strict=False)
+    # Each auxiliary source is isolated: a corrupt scheduler must not discard valid cards
+    # or valid structural-equivalence audits, and vice versa.
+    try:
+        scheduler = load_scheduler(route_dir / SCHEDULER_NAME, strict=False)
+    except (CognitionError, OSError, ValueError, TypeError):
+        scheduler = None
     try:
         audits, _ = pc.load_audits(state, route_dir)
     except (OSError, ValueError, CognitionError):

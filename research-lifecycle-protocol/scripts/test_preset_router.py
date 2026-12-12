@@ -265,8 +265,9 @@ class TestRegistryParity(unittest.TestCase):
 
     def test_every_preset_declares_its_boundaries(self):
         for preset in pr.PRESETS:
-            self.assertTrue(preset["allowed"] and preset["forbidden"])
-            self.assertTrue(preset["stops"] and preset["outputs"] and preset["writes"])
+            self.assertTrue(preset["applies_when"] and preset["reuses"])
+            for gone in ("allowed", "forbidden", "stops", "outputs", "writes", "requires"):
+                self.assertNotIn(gone, preset, f"{preset['id']} 仍带旧指令元数据 {gone}")
             self.assertIn(preset["entry"], pr.ENTRIES)
             self.assertIn(preset["execution_scope"], pr.EXECUTION_SCOPES)
             self.assertIn(pr.scope_privilege(preset["execution_scope"]), pr.PRIVILEGE_RANK)
@@ -828,9 +829,9 @@ class TestProvidedLibraryIntegration(unittest.TestCase):
         loop = pr.resolve("我想继续科研，但是不能启动新实验")
         self.assertEqual(loop["preset_id"], "research-loop")
         preset = pr.presets_by_id()["research-loop"]
-        self.assertTrue(any("授权" in item or "AALG" in item or "PEIG" in item
-                            for item in preset["forbidden"]),
-                        "research-loop must forbid unauthorised execution")
+        protocol = (ROOT / preset["protocol"]).read_text(encoding="utf-8")
+        self.assertTrue(any(word in protocol for word in ("授权", "禁止", "不得")),
+                        "research-loop protocol must state its real boundaries")
 
         oom = pr.resolve("OOM 之后是不是说明理论失败了")
         self.assertEqual(oom["preset_id"], "experiment-failure-recovery")
@@ -900,8 +901,7 @@ class TestProvidedLibraryIntegration(unittest.TestCase):
             recommended = [c for c in decision["candidates"] if c.get("recommended_only")]
             self.assertTrue(recommended, "stagnation should at least recommend paradigm escape")
             for candidate in recommended:
-                self.assertFalse(candidate["allowed"])
-                self.assertEqual(candidate["blocked_by"], "recommended_only")
+                self.assertFalse(candidate["selectable"])
                 self.assertIn(candidate["preset_id"], [p["id"] for p in user_auto])
             if decision["selected"]:
                 self.assertFalse(decision["selected"].get("recommended_only"))
@@ -921,7 +921,7 @@ class TestProvidedLibraryIntegration(unittest.TestCase):
                                   projection=context["index"])
             self.assertEqual(decision["action"], "RECOVER")
             routed = pr.resolve("", extra_triggers=[c for c in decision["candidates"]
-                                                    if c["allowed"]])
+                                                    if c.get("selectable")])
             self.assertEqual(routed["trigger"], "auto")
             self.assertEqual(routed["preset_id"], "context-drift-recovery")
             self.assertTrue(routed["requires_confirmation"])
@@ -989,11 +989,11 @@ class TestReviewFixes(unittest.TestCase):
             recommended = [c for c in decision["candidates"] if c.get("recommended_only")]
             self.assertTrue(recommended)
             for candidate in recommended:
-                self.assertFalse(candidate["allowed"])
+                self.assertFalse(candidate["selectable"])
                 self.assertNotEqual((decision["selected"] or {}).get("preset_id"),
                                     candidate["preset_id"])
             if decision["selected"]:
-                self.assertTrue(decision["selected"]["allowed"])
+                self.assertTrue(decision["selected"]["selectable"])
                 self.assertFalse(decision["selected"].get("recommended_only"))
 
     def test_load_actually_reads_the_shared_contract(self):
